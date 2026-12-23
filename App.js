@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking } from 'react-native';
+import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -13,21 +13,52 @@ import code from './code';
 import ui from './uihtml';
 import VER from './ver';
 
-// GitHub Releases'dagi oxirgi versiyani tekshiradi, APK'ni yuklab oʻrnatish oynasini ochadi
-async function checkUpdate() {
+// GitHub Releases'dagi oxirgi versiyani tekshiradi; yangisi boʻlsa tepada lenta chiqadi
+const RELEASE = `https://github.com/${VER.repo}/releases/latest/download/`;
+async function newBuild() {
   try {
-    const base = `https://github.com/${VER.repo}/releases/latest/download/`;
-    const v = await (await fetch(base + 'version.json?t=' + Date.now())).json();
-    if (!(v.build > VER.build)) return;
-    const install = async () => {
-      try {
-        const { uri, status } = await FS.downloadAsync(base + 'ChiptaBron.apk', FS.cacheDirectory + 'update-' + v.build + '.apk');
-        if (status !== 200) throw new Error('HTTP ' + status);
-        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(uri), flags: 1, type: 'application/vnd.android.package-archive' });
-      } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
-    };
-    Alert.alert('Yangi versiya bor', 'Yuklab oʻrnatilsinmi? Yuklash biroz vaqt oladi.', [{ text: 'Keyinroq' }, { text: 'Yangilash', onPress: install }]);
-  } catch { /* internet yoʻq yoki hali release yoʻq */ }
+    const v = await (await fetch(RELEASE + 'version.json?t=' + Date.now())).json();
+    return v.build > VER.build ? v.build : 0;
+  } catch { return 0; /* internet yoʻq yoki hali release yoʻq */ }
+}
+
+function UpdateBar() {
+  const [build, setBuild] = useState(0);
+  const [percent, setPercent] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  const busy = useRef(false);
+  useEffect(() => {
+    const check = () => newBuild().then(b => { if (b) setBuild(b); });
+    check();
+    // Ilovaga qaytilganda ham tekshiriladi
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') check(); });
+    return () => sub.remove();
+  }, []);
+  const install = async () => {
+    if (busy.current) return;
+    busy.current = true; setPercent(0);
+    try {
+      const job = FS.createDownloadResumable(RELEASE + 'ChiptaBron.apk', FS.cacheDirectory + 'update-' + build + '.apk', {}, p => {
+        if (p.totalBytesExpectedToWrite > 0) setPercent(Math.floor(p.totalBytesWritten * 100 / p.totalBytesExpectedToWrite));
+      });
+      const { uri, status } = await job.downloadAsync();
+      if (status !== 200) throw new Error('HTTP ' + status);
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(uri), flags: 1, type: 'application/vnd.android.package-archive' });
+    } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
+    busy.current = false; setPercent(null);
+  };
+  if (!build || hidden) return null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 10, marginVertical: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, backgroundColor: '#2457F5', elevation: 4 }}>
+      <Text style={{ fontSize: 22 }}>🚀</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Yangilanish!</Text>
+        <Text style={{ color: '#DCE4FF', fontSize: 12 }}>{percent === null ? 'Yangi versiyani oʻrnating' : `Yuklanmoqda… ${percent}%`}</Text>
+      </View>
+      {percent === null && <Pressable onPress={install} style={{ backgroundColor: '#FFC531', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 }}><Text style={{ color: '#141B3C', fontWeight: '800', fontSize: 13 }}>Oʻrnatish</Text></Pressable>}
+      {percent === null && <Pressable onPress={() => setHidden(true)} hitSlop={10} accessibilityLabel="Yopish"><Text style={{ color: '#fff', fontSize: 16 }}>✕</Text></Pressable>}
+    </View>
+  );
 }
 
 // Server manzilini yozing. Bot tokeni faqat serverda turadi.
@@ -238,7 +269,6 @@ syncRun(${JSON.stringify(list)});
 
 export default function App() {
   useKeepAwake();
-  useEffect(() => { checkUpdate(); }, []);
   const webs = useRef([]);
   const shown = useRef(0);
   const [view, setView] = useState(0);
@@ -370,7 +400,6 @@ export default function App() {
     if (m.a === 'ticket') tgContact().then(tg => api('/ticket', { ...m, tg }))
       .then(r => toUi({ type: 'ticket', ok: r.ok, err: r.error })).catch(() => toUi({ type: 'ticket' }));
     if (m.a === 'site') show(m.slot || 0);
-    if (m.a === 'stoppay') { timers.current.forEach(clearTimeout); timers.current = []; }
     if (m.a === 'cred' || m.a === 'forget') SecureStore.deleteItemAsync('tguser');
     if (m.a === 'cred') SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p })).then(() => { tries.current = []; lastLogin.current = 0; login(); });
     if (m.a === 'forget') SecureStore.deleteItemAsync('eticket');
@@ -417,19 +446,16 @@ export default function App() {
     webs.current[slot]?.injectJavaScript(`if (location.hostname === 'eticket.uzrailpass.uz' && window.__urxLogin) window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)}); true;`);
   };
 
-  // Bitta kuzatuv oʻz oraligʻida kutmasdan tekshiradi; bir nechtasi 5 soniya farq bilan navbatlashadi
+  // Navbat: har 5 soniyada keyingi yoqilgan oyna soʻrov yuboradi
   const active = useRef([]);
   const turn = useRef(2);
   useEffect(() => {
-    let sec = 0;
     const t = setInterval(() => {
-      const on = [0, 1, 2].filter(i => active.current[i]);
-      if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); sec = 0; return; }
-      if (!on.length || sec++ % 5) return;
-      const i = [1, 2, 3].map(k => (turn.current + k) % 3).find(x => active.current[x]);
-      turn.current = i;
-      webs.current[i]?.injectJavaScript('window.__urxSolo = false; window.__urxGo = Date.now(); true;');
-    }, 1000);
+      for (let k = 1; k <= 3; k++) {
+        const i = (turn.current + k) % 3;
+        if (active.current[i]) { turn.current = i; webs.current[i]?.injectJavaScript('window.__urxGo = Date.now(); true;'); break; }
+      }
+    }, 5000);
     return () => clearInterval(t);
   }, []);
 
@@ -527,15 +553,15 @@ export default function App() {
     }
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
-    else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check'].includes(m.type)) toUi(m);
+    else if (['watch', 'tg', 'pay', 'state', 'current', 'check'].includes(m.type)) toUi(m);
     if (m.type === 'pay') { active.current[slot] = false; setSite(false); }
-    if (m.type === 'paycancel') setSite(false);
   };
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: night ? '#0C1022' : '#F3F5FF' }}>
         <StatusBar barStyle={night ? 'light-content' : 'dark-content'} backgroundColor={night ? '#0C1022' : '#F3F5FF'} />
+        <UpdateBar />
         <View style={{ flex: 1 }}>
           {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
