@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar } from 'react-native';
+import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -13,29 +13,62 @@ import code from './code';
 import ui from './uihtml';
 import VER from './ver';
 
-// GitHub Releases'dagi oxirgi versiyani tekshiradi, APK'ni yuklab oʻrnatish oynasini ochadi
-async function checkUpdate() {
+// GitHub Releases'dagi oxirgi versiyani tekshiradi; yangisi boʻlsa tepada lenta chiqadi
+const RELEASE = `https://github.com/${VER.repo}/releases/latest/download/`;
+async function newBuild() {
   try {
-    const base = `https://github.com/${VER.repo}/releases/latest/download/`;
-    const v = await (await fetch(base + 'version.json?t=' + Date.now())).json();
-    if (!(v.build > VER.build)) return;
-    const install = async () => {
-      try {
-        const { uri, status } = await FS.downloadAsync(base + 'ChiptaBron.apk', FS.cacheDirectory + 'update-' + v.build + '.apk');
-        if (status !== 200) throw new Error('HTTP ' + status);
-        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(uri), flags: 1, type: 'application/vnd.android.package-archive' });
-      } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
-    };
-    Alert.alert('Yangi versiya bor', 'Yuklab oʻrnatilsinmi? Yuklash biroz vaqt oladi.', [{ text: 'Keyinroq' }, { text: 'Yangilash', onPress: install }]);
-  } catch { /* internet yoʻq yoki hali release yoʻq */ }
+    const v = await (await fetch(RELEASE + 'version.json?t=' + Date.now())).json();
+    return v.build > VER.build ? v.build : 0;
+  } catch { return 0; /* internet yoʻq yoki hali release yoʻq */ }
+}
+
+function UpdateBar() {
+  const [build, setBuild] = useState(0);
+  const [percent, setPercent] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  const busy = useRef(false);
+  useEffect(() => {
+    const check = () => newBuild().then(b => { if (b) setBuild(b); });
+    check();
+    // Ilovaga qaytilganda ham tekshiriladi
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') check(); });
+    return () => sub.remove();
+  }, []);
+  const install = async () => {
+    if (busy.current) return;
+    busy.current = true; setPercent(0);
+    try {
+      const job = FS.createDownloadResumable(RELEASE + 'ChiptaBron.apk', FS.cacheDirectory + 'update-' + build + '.apk', {}, p => {
+        if (p.totalBytesExpectedToWrite > 0) setPercent(Math.floor(p.totalBytesWritten * 100 / p.totalBytesExpectedToWrite));
+      });
+      const { uri, status } = await job.downloadAsync();
+      if (status !== 200) throw new Error('HTTP ' + status);
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(uri), flags: 1, type: 'application/vnd.android.package-archive' });
+    } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
+    busy.current = false; setPercent(null);
+  };
+  if (!build || hidden) return null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 10, marginVertical: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, backgroundColor: '#2457F5', elevation: 4 }}>
+      <Text style={{ fontSize: 22 }}>🚀</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Yangilanish!</Text>
+        <Text style={{ color: '#DCE4FF', fontSize: 12 }}>{percent === null ? 'Yangi versiyani oʻrnating' : `Yuklanmoqda… ${percent}%`}</Text>
+      </View>
+      {percent === null && <Pressable onPress={install} style={{ backgroundColor: '#FFC531', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 }}><Text style={{ color: '#141B3C', fontWeight: '800', fontSize: 13 }}>Oʻrnatish</Text></Pressable>}
+      {percent === null && <Pressable onPress={() => setHidden(true)} hitSlop={10} accessibilityLabel="Yopish"><Text style={{ color: '#fff', fontSize: 16 }}>✕</Text></Pressable>}
+    </View>
+  );
 }
 
 // Server manzilini yozing. Bot tokeni faqat serverda turadi.
-const SERVER = 'https://SIZNING-SERVER.uz';
+const SERVER = 'https://chipta.fifaakksavdo.workers.dev';
 const VIB = { ring: [0,700,300,700], siren: [0,1200,200,1200,200,1200], fast: [0,250,100,250,100,250,100,250], melody: [0,200,100,200,100,600] };
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
 const notify = body => Notifications.scheduleNotificationAsync({ content: { title: 'Bilet', body }, trigger: null }).catch(() => {});
-const report = m => fetch(SERVER + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m) }).catch(() => {});
+// Telegram orqali kirgan foydalanuvchi: admin bog'lanishi uchun xabarlarga qo'shiladi
+const tgContact = () => SecureStore.getItemAsync('tguser').catch(() => null);
+const report = async m => fetch(SERVER + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg: await tgContact() }) }).catch(() => {});
 const SITE = 'https://eticket.uzrailpass.uz/uz/home';
 // Sayt WebView'ni bloklamasligi uchun oddiy Chrome sifatida koʻrinadi
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
@@ -166,6 +199,26 @@ setInterval(function(){
   var f = document.querySelector('form.login__form');
   if ((f && f.offsetWidth > 0) || location.href.indexOf('/auth/') >= 0) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' }));
 }, 3000);
+// Google ilova ichidagi oynadan (WebView) kirishga ruxsat bermaydi: tugma oʻrniga izoh
+setInterval(function(){
+  var g = document.querySelector('iframe[src*="accounts.google.com/gsi/button"]');
+  var box = g && g.parentElement;
+  if (!box || box.style.display === 'none') return;
+  box.style.display = 'none';
+  var note = document.createElement('div');
+  note.textContent = 'Google orqali kirish ilovada ishlamaydi. Telefon yoki pochta orqali kiring.';
+  note.style.cssText = 'font-size:14px;text-align:center;margin:8px 0';
+  box.parentNode.insertBefore(note, box);
+}, 1000);
+// Telegram vidjeti natijani oynalararo xabar bilan yuborsa
+window.addEventListener('message', function(e){
+  if (e.origin !== 'https://oauth.telegram.org') return;
+  try {
+    var d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+    var u = d.event === 'auth_user' ? d.auth_data : d.event === 'auth_result' ? d.result : null;
+    if (u && u.id) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'tguser', user: u }));
+  } catch (err) {}
+});
 var pending = sessionStorage.getItem('urx_search');
 if (pending) search(JSON.parse(pending));
 var prev = '', again = 0;
@@ -216,7 +269,6 @@ syncRun(${JSON.stringify(list)});
 
 export default function App() {
   useKeepAwake();
-  useEffect(() => { checkUpdate(); }, []);
   const webs = useRef([]);
   const shown = useRef(0);
   const [view, setView] = useState(0);
@@ -227,6 +279,7 @@ export default function App() {
   const [site, setSite] = useState(false);
   const [job, setJob] = useState(null);
   const jobErr = useRef('');
+  const [tgAuth, setTgAuth] = useState(null);
   // Hamrohlar navbati: yangi yoʻlovchi ishlayotgan jarayonni uzib qoʻymaydi
   const queue = useRef([]);
   const current = useRef([]);
@@ -243,11 +296,12 @@ export default function App() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tgAuth) { setTgAuth(null); return true; }
       if (!site) return false;
       setSite(false); return true;
     });
     return () => sub.remove();
-  }, [site]);
+  }, [site, tgAuth]);
 
   // Xizmat ishlab turganda saytga har soniyada "tik" yuboradi
   const task = async () => {
@@ -294,12 +348,66 @@ export default function App() {
     })(); true;`);
   };
 
+  const saveTg = u => {
+    if (!u || !u.id) return;
+    const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yoʻq)`;
+    SecureStore.setItemAsync('tguser', name).then(() => toUi({ type: 'tguser', name })).catch(() => {});
+  };
+  // Telegram kirishdan qaytganda natija manzilda keladi: #tgAuthResult=...
+  const tgFromUrl = url => {
+    const r = /^https:\/\/eticket\.uzrailpass\.uz\/.*[#?&]tgAuthResult=([\w-]+)/.exec(url);
+    if (!r) return;
+    try {
+      const b = r[1].replace(/-/g, '+').replace(/_/g, '/');
+      saveTg(JSON.parse(atob(b + '='.repeat((4 - b.length % 4) % 4))));
+    } catch {}
+  };
+
+  const api = (path, body) => fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+
+  // Telegram orqali kirish: faqat Telegram oynasi koʻrinadi, sayt fonda qabul qiladi
+  const openTg = async () => {
+    const origin = 'https://eticket.uzrailpass.uz';
+    const q = `origin=${encodeURIComponent(origin)}&return_to=${encodeURIComponent(origin + '/uz/auth/login')}&request_access=write`;
+    try {
+      const html = await (await fetch(`https://oauth.telegram.org/embed/uzrailpass_bot?${q}`, { headers: { 'User-Agent': UA, Referer: origin + '/' } })).text();
+      const id = (html.match(/TWidgetLogin\.init\(\s*['"][^'"]*['"]\s*,\s*(\d+)/) || html.match(/bot_id["'=:\s]+(\d+)/) || [])[1];
+      if (!id) throw new Error('bot_id');
+      setTgAuth(`https://oauth.telegram.org/auth?bot_id=${id}&${q}`);
+    } catch { Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
+  };
+  // true: manzilni Telegram oynasi ochaveradi
+  const tgStep = url => {
+    if (url.startsWith('tg:')) { Linking.openURL(url).catch(() => Alert.alert('Telegram', 'Telegram ilovasi topilmadi')); return false; }
+    if (!url.startsWith('https://eticket.uzrailpass.uz/')) return true;
+    if (url.includes('tgAuthResult=')) {
+      SecureStore.deleteItemAsync('eticket');
+      tgFromUrl(url);
+      webs.current[0]?.injectJavaScript(`location.href = ${JSON.stringify(url)}; location.reload(); true;`);
+    }
+    setTgAuth(null);
+    return false;
+  };
+
   const onUi = e => {
     const m = parse(e);
+    if (m.a === 'tglogin') openTg();
+    if (m.a === 'notify') api('/notify', m).catch(() => {});
+    if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
+      toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
+      if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
+    }).catch(() => m.open && toUi({ type: 'bot', err: 'Server bilan aloqa yoʻq' }));
+    if (m.a === 'ticket') tgContact().then(tg => api('/ticket', { ...m, tg }))
+      .then(r => toUi({ type: 'ticket', ok: r.ok, err: r.error })).catch(() => toUi({ type: 'ticket' }));
     if (m.a === 'site') show(m.slot || 0);
+    if (m.a === 'cred' || m.a === 'forget') SecureStore.deleteItemAsync('tguser');
     if (m.a === 'cred') SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p })).then(() => { tries.current = []; lastLogin.current = 0; login(); });
     if (m.a === 'forget') SecureStore.deleteItemAsync('eticket');
     if (m.a === 'bg') toggleBg();
+    if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
+      .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
+    if (m.a === 'report') report(m.data || m);
+    if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') active.current[m.slot] = !!m.cfg.on;
     if (m.a === 'apply') { cfgs.current[m.slot] = m; fails.current[m.slot] = 0; applyCfg(m); }
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
@@ -309,7 +417,6 @@ export default function App() {
     if (m.a === 'stclose') { query.current = ''; setLookup(false); }
     if (m.a === 'save') saveToPhone(m.uri, m.name);
     if (m.a === 'open') Sharing.shareAsync(m.uri, { mimeType: 'application/pdf' });
-    if (m.a === 'report') report(m.data);
     if (m.a === 'test') Vibration.vibrate(VIB[m.tune] || VIB.ring);
     if (m.a === 'tg') {
       const buzz = () => { if (!(m.quiet && new Date().getHours() < 7)) Vibration.vibrate(VIB[m.tune] || VIB.ring); };
@@ -416,7 +523,7 @@ export default function App() {
     }
     if (m.type !== 'syncdone') return;
     if (!jobErr.current) return endSync();
-    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', jobErr.current, [{ text: 'Yopish', onPress: endSync }, { text: 'Sahifani koʻrish', onPress: () => show(3) }]);
+    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', jobErr.current, [{ text: 'Yopish', onPress: endSync }]);
   };
 
   const onSite = slot => e => {
@@ -426,6 +533,7 @@ export default function App() {
       else login(slot);
     }
     if (m.type === 'needlogin') login(slot);
+    if (m.type === 'tguser') saveTg(m.user);
     if (m.type === 'auth') {
       toUi(m);
       if (m.result === 'ok') {
@@ -433,14 +541,14 @@ export default function App() {
         tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
-      } else if (tries.current[0] === 3) notify('Akkauntga kirib boʻlmadi. Parolni tekshiring yoki “Saytni ochish” orqali kiring (kod/captcha boʻlishi mumkin)');
+      } else if (tries.current[0] === 3) notify('Akkauntga kirib boʻlmadi. Parolni tekshiring yoki Telegram orqali kiring');
     }
     if (m.type === 'search') {
       if (m.ok) fails.current[slot] = 0;
       else {
         fails.current[slot] = (fails.current[slot] || 0) + 1;
         if (fails.current[slot] < 4) setTimeout(() => active.current[slot] && applyCfg(cfgs.current[slot]), 15000);
-        else notify('Qidiruv bajarilmadi. “Saytni ochish” orqali tekshiring');
+        else notify('Qidiruv bajarilmadi. Internet va akkauntni tekshiring');
       }
     }
     if (m.type === 'pdf') savePdf(m.data);
@@ -453,11 +561,12 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: night ? '#0C1022' : '#F3F5FF' }}>
         <StatusBar barStyle={night ? 'light-content' : 'dark-content'} backgroundColor={night ? '#0C1022' : '#F3F5FF'} />
+        <UpdateBar />
         <View style={{ flex: 1 }}>
           {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
-              domStorageEnabled sharedCookiesEnabled scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false}
-              onNavigationStateChange={n => { if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
+              domStorageEnabled sharedCookiesEnabled setSupportMultipleWindows={false} scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false}
+              onNavigationStateChange={n => { tgFromUrl(n.url); if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
           </View>)}
           {lookup && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>
             <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit
@@ -471,6 +580,11 @@ export default function App() {
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, display: site ? 'none' : 'flex' }}>
             <WebView ref={app} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} overScrollMode="never" source={{ html: ui, baseUrl: 'https://app.local/' }} onMessage={onUi} domStorageEnabled />
           </View>
+          {tgAuth && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 3, backgroundColor: '#fff' }}>
+            <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
+            <WebView source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
+              originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => tgStep(r.url)} />
+          </View>}
         </View>
         {site && <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, backgroundColor: '#1D4ED8' }}>
           <Pressable onPress={() => setSite(false)}><Text style={{ color: '#fff', fontWeight: '700' }}>← Ilovaga qaytish</Text></Pressable>
