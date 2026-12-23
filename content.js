@@ -1072,7 +1072,8 @@ function syncRun(list) {
 
     if (st.pk >= total) {
       if (!discountTick(total)) return;
-      if (cfg.book) {
+      // Tarif limiti: ilova ruxsat bergan joylar sonidan oshsa avto-bron ishlamaydi
+      if (cfg.book && cfg.n <= GM_getValue('allow', 0)) {
         var bb = leafMatch(/joylarni\s*band\s*qilish/i, 'button,a,div,span', 40)[0];
         if (bb && own && (bb.closest('button') || bb).disabled) {
           if (!st.waitAt) st.waitAt = now;
@@ -1096,6 +1097,7 @@ function syncRun(list) {
       } else {
         st.finished = true;
         say('\u2705 Yo\u2018lovchilar qo\u2018shildi. \u201CJoylarni band qilish\u201D ni o\u2018zingiz bosing');
+        notify('Joy topildi! O\u2018zingiz band qiling', 5);
       }
       return;
     }

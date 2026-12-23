@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar } from 'react-native';
+import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -31,7 +31,7 @@ async function checkUpdate() {
 }
 
 // Server manzilini yozing. Bot tokeni faqat serverda turadi.
-const SERVER = 'https://SIZNING-SERVER.uz';
+const SERVER = 'https://chipta.fifaakksavdo.workers.dev';
 const VIB = { ring: [0,700,300,700], siren: [0,1200,200,1200,200,1200], fast: [0,250,100,250,100,250,100,250], melody: [0,200,100,200,100,600] };
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
 const notify = body => Notifications.scheduleNotificationAsync({ content: { title: 'Bilet', body }, trigger: null }).catch(() => {});
@@ -300,6 +300,10 @@ export default function App() {
     if (m.a === 'cred') SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p })).then(() => { tries.current = []; lastLogin.current = 0; login(); });
     if (m.a === 'forget') SecureStore.deleteItemAsync('eticket');
     if (m.a === 'bg') toggleBg();
+    if (m.a === 'order' || m.a === 'status') fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m) })
+      .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
+    if (m.a === 'report') report(m.data || m);
+    if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') active.current[m.slot] = !!m.cfg.on;
     if (m.a === 'apply') { cfgs.current[m.slot] = m; fails.current[m.slot] = 0; applyCfg(m); }
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
