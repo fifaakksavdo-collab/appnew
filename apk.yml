@@ -42,6 +42,8 @@ jobs:
           EOF
           node -e "const f=require('./app.json');f.expo.plugins=[...(f.expo.plugins||[]),'./bg-plugin.js'];require('fs').writeFileSync('app.json',JSON.stringify(f))"
           npx expo prebuild --platform android
+          # Ochilishdagi standart Expo rasmini shaffof rasm bilan almashtirish
+          find android/app/src/main/res -name 'splashscreen_logo.png' -exec sh -c 'echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII= | base64 -d > "$1"' _ {} \;
       - name: APK yigʻish
         run: cd app/android && ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4

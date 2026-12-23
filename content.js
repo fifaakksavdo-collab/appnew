@@ -213,7 +213,7 @@ function GM_setValue(k, v) {
     var x = st.info || {};
     send({ type: 'pay', tune: cfg.tune, start: st.bookAt || Date.now(), info: {
       train: pick(/(?:^|\s)\d{3}[ ]?[A-ZА-ЯЎ](?=\s|$)/m).trim(), date: pick(/\d{2}\.\d{2}\.\d{4}/),
-      time: (t.match(/\b\d{2}:\d{2}\b/g) || [])[0] || '', arrive: (t.match(/\b\d{2}:\d{2}\b/g) || [])[1] || '', car: x.car, seats: (x.seats || []).join(', '),
+      time: (t.match(/\b\d{2}:\d{2}\b/g) || [])[0] || '', arrive: (t.match(/\b\d{2}:\d{2}\b/g) || [])[1] || '', car: x.car || savedCar() || parseCar(all), seats: (x.seats || []).join(', '),
       names: x.names, price: (st.price || '').trim()
     } });
     showTip(9000);
@@ -243,7 +243,7 @@ function GM_setValue(k, v) {
   }
   function say(t) { if (msg.textContent !== t) msg.textContent = t; }
   function put(el, html) { if (el.urxHtml !== html) { el.urxHtml = html; el.innerHTML = html; } }
-  function resetRun() { st.kept = []; st.splitNow = false; st.shortAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
+  function resetRun() { try { sessionStorage.removeItem('urx_car'); } catch (e) { /* ignore */ } st.kept = []; st.splitNow = false; st.shortAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
   function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; }
 
   function setOn(v) {
@@ -407,12 +407,22 @@ function GM_setValue(k, v) {
     var re = /^(pla\S*kart\S*|kupe|sv|lyuks|o.rindiqli|ekonom\S*|biznes\S*|vip|плацкарт\S*|купе|св|сидяч\S*)\s*,\s*\S{1,6}$/i;
     for (var i = 0; i < lines.length; i++) {
       if (!re.test(lines[i])) continue;
-      var n = ((lines[i - 1] || '').match(/^(\d+)\s*vagon$/i) || [])[1];
+      var n = parseCar(lines[i - 1] || '');
       return { type: typesIn(lines[i].split(',')[0])[0] || '', n: n ? +n : null, code: lines[i].split(',')[1].trim() };
     }
     return { type: '', n: null, code: '' };
   }
-  function carNo(card) { var m = textOf(card).match(/(\d+)\s*vagon/i); return m ? +m[1] : null; }
+  function parseCar(t) {
+    var m = String(t).match(/(\d{1,2})\s*-?\s*(?:vagon|вагон)/i) || String(t).match(/(?:vagon|вагон)\s*(?:raqami)?\s*[:№#]?\s*(\d{1,2})(?!\d|\s*(?:ta|joy))/i);
+    return m ? +m[1] : null;
+  }
+  function carNo(card) { return card ? parseCar(textOf(card)) : null; }
+  // Ochiq vagon raqami joy tanlanayotganda eslab qolinadi: keyingi sahifalarda u koʻrinmaydi
+  function rememberCar() {
+    var n = current().n || (st.car !== null ? carNo(carList()[st.car]) : null);
+    if (n) try { sessionStorage.setItem('urx_car', n); } catch (e) { /* ignore */ }
+  }
+  function savedCar() { try { return +sessionStorage.getItem('urx_car') || null; } catch (e) { return null; } }
   // Saytda ekonom/biznes/VIP alohida yozilmaydi: hammasi "O'rindiqli", farqi narxda
   var SEATED = ['ekonom', 'biznes', 'vip'];
   function priceOf(card) {
@@ -658,6 +668,7 @@ function GM_setValue(k, v) {
       return false;
     }
     st.empty = 0;
+    rememberCar();
     var sel = all.filter(function (x) {
       return has(x, /(^|[\s_-])(selected|active|checked)($|[\s_-])/i) || (st.mine[x.id] && look(x) !== st.mine[x.id]);
     });
@@ -918,19 +929,22 @@ function GM_setValue(k, v) {
   // Faqat ilovaning hamrohlar oynasida ishlatiladi
   /*SYNC*/
 function syncRun(list) {
-  var k = 0, t0 = Date.now(), stable = 0, rows = -1, opened = 0, sent = 0;
+  var k = 0, t0 = Date.now(), stable = 0, rows = -1, opened = 0, sent = 0, miss = '';
   var post = function (m) { window.ReactNativeWebView.postMessage(JSON.stringify(m)); };
   var all = function (s, root) { return [].slice.call((root || document).querySelectorAll(s)).filter(visible); };
   var buttons = function (re, root) { return all('button,a', root).filter(function (b) { return !b.disabled && re.test(norm(b.textContent)); }); };
-  var next = function (ok, msg) { post({ type: 'sync', doc: list[k].doc, ok: ok, msg: msg }); k++; t0 = Date.now(); opened = 0; sent = 0; };
+  var next = function (ok, msg) { post({ type: 'sync', doc: list[k].doc, ok: ok, msg: msg }); k++; t0 = Date.now(); opened = 0; sent = 0; miss = ''; };
   var iv = setInterval(function () {
     if (k >= list.length) { clearInterval(iv); post({ type: 'syncdone' }); return; }
     var p = list[k], now = Date.now();
     var fam = all('input[placeholder="Familiya"]')[0] || all('input[formcontrolname="doc"]')[0];
-    if (location.href.indexOf('/auth') >= 0) return next(false, 'Saytda akkauntga kirilmagan');
+    if (location.href.indexOf('/auth') >= 0 || all('form.login__form')[0] || all('a.login-link')[0]) {
+      if (now - t0 > 6000) { clearInterval(iv); post({ type: 'syncauth' }); }
+      return;
+    }
     if (now - t0 > 25000) {
       var seen = all('input,button').map(function (e) { return e.getAttribute('placeholder') || e.getAttribute('formcontrolname') || e.textContent.trim(); }).filter(Boolean).slice(0, 14).join(', ');
-      return next(false, (sent ? 'Saqlanganini tasdiqlab boʻlmadi. ' : 'Forma topilmadi yoki toʻlmadi. ') + 'Sahifada: ' + seen);
+      return next(false, (sent ? 'Saqlanganini tasdiqlab boʻlmadi. ' : 'Forma topilmadi yoki toʻlmadi. ') + (miss ? 'Toʻlmagan: ' + miss + '. ' : '') + 'Sahifada: ' + seen);
     }
     if (location.pathname.indexOf('/cabinet/passengers') < 0) { if (now - t0 > 1000) location.href = PASSENGERS_URL; return; }
     var table = all('.added-passengers')[0];
@@ -948,7 +962,9 @@ function syncRun(list) {
       return;
     }
     var box = fam.closest('app-pages-passenger-add, form, .modal-layer, .modal') || document.body;
-    if (fillForm(box, p) !== true) return;
+    var res = fillForm(box, p);
+    if (res !== true) { miss = res.join(', '); return; }
+    miss = '';
     var save = buttons(/SAQLASH|QOSHISH|TASDIQLASH|СОХРАНИТЬ|ДОБАВИТЬ/, box).pop();
     if (save) { sent = now; save.click(); }
   }, 150);
@@ -1064,7 +1080,7 @@ function syncRun(list) {
         }
         else if (bb) {
           var cc = st.car !== null ? carList()[st.car] : null;
-          var lastCar = cc ? carNo(cc) : current().n, seats = Object.keys(st.mine || {});
+          var lastCar = savedCar() || carNo(cc) || current().n, seats = Object.keys(st.mine || {});
           if ((st.usedSplit || []).length) {
             var parts = st.usedSplit.concat(seats.map(function (s) { return { car: lastCar, seat: s }; }));
             seats = parts.map(function (p) { return p.car + '-vagon ' + p.seat; });

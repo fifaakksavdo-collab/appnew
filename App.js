@@ -64,6 +64,37 @@ var grab = function(b){ var f = new FileReader(); f.onload = function(){ var d =
 var mk = URL.createObjectURL;
 URL.createObjectURL = function(b){ if (b instanceof Blob) grab(b); return mk.call(URL, b) };
 document.addEventListener('click', function(e){ var a = e.target.closest && e.target.closest('a[href]'); if (a && a.href.toLowerCase().indexOf('.pdf') > 0) fetch(a.href, { credentials: 'include' }).then(function(r){ return r.blob() }).then(grab) }, true);
+var urxIn = function(){
+  var all = Object.values(localStorage).concat(Object.values(sessionStorage), document.cookie).join(' ');
+  var out = Array.prototype.some.call(document.querySelectorAll('a,button,li,span'), function(e){ return /^\\s*(chiqish|выйти|выход|log ?out)\\s*$/i.test(e.textContent) });
+  var live = (all.match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g) || []).some(function(t){ try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return !x || x * 1000 > Date.now() } catch (e) { return true } });
+  return out || live;
+};
+// Javobsiz qolgan soʻrov: sahifa yangilanadi. 401: eskirgan sessiya tozalanib, qayta kiriladi
+var pend = [];
+var once = function(k){ if (Date.now() - (+sessionStorage.getItem(k) || 0) < 60000) return false; sessionStorage.setItem(k, Date.now()); return true };
+var pathOf = function(u){ try { return new URL(u, location.href).pathname.toLowerCase() } catch (e) { return '' } };
+var track = function(method, url){ var path = pathOf(url), r = { t: Date.now(), keep: String(method || 'GET').toUpperCase() !== 'GET' && /pay|order|book|reserv|card|auth|login|passenger/.test(path), path: path }; pend.push(r); return r };
+var finish = function(r, status){
+  var i = pend.indexOf(r); if (i >= 0) pend.splice(i, 1);
+  if (status !== 401 || /auth|login/.test(r.path)) return;
+  var keys = [];
+  [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
+  if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); location.reload() }
+};
+var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send;
+XP.open = function(m, u){ this.__m = m; this.__u = String(u); return xopen.apply(this, arguments) };
+XP.send = function(){ var x = this, r = track(x.__m, x.__u); x.addEventListener('loadend', function(){ finish(r, x.status) }); return xsend.apply(this, arguments) };
+var ofetch = window.fetch;
+window.fetch = function(a, o){
+  var r = track((o && o.method) || (a && a.method), (a && a.url) || String(a));
+  return ofetch.apply(this, arguments).then(function(res){ finish(r, res.status); return res }, function(err){ finish(r, 0); throw err });
+};
+setInterval(function(){
+  if (window.__logging || /pay/i.test(location.pathname) || document.querySelector('input[autocomplete^=cc-]')) return;
+  var stuck = pend.some(function(r){ return !r.keep && Date.now() - r.t > 15000 });
+  if (stuck && once('urx_stuck')) location.reload();
+}, 2000);
 window.__urxLogin = function(u, p){
   if (window.__logging) return; window.__logging = true;
   var n = 0, sent = false;
@@ -72,7 +103,8 @@ window.__urxLogin = function(u, p){
   var done = function(r){ clearInterval(iv); window.__logging = false; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'auth', result: r })) };
   var iv = setInterval(function(){
     var form = document.querySelector('form.login__form');
-    if (++n > 30) return done(sent ? 'fail' : document.querySelector('a.login-link') ? 'noform' : 'ok');
+    if (!sent && !form && n > 3 && urxIn()) return done('ok');
+    if (++n > 30) return done(sent ? 'fail' : urxIn() ? 'ok' : 'noform');
     if (sent) { if (!form) done('ok'); return }
     if (!form) { var a = document.querySelector('a.login-link'); if (a && n % 6 === 1) a.click(); return }
     var mail = u.indexOf('@') > 0;
@@ -195,6 +227,12 @@ export default function App() {
   const [site, setSite] = useState(false);
   const [job, setJob] = useState(null);
   const jobErr = useRef('');
+  // Hamrohlar navbati: yangi yoʻlovchi ishlayotgan jarayonni uzib qoʻymaydi
+  const queue = useRef([]);
+  const current = useRef([]);
+  const busy = useRef(false);
+  const waitAuth = useRef(null);
+  const authTries = useRef(0);
   const [night, setNight] = useState(false);
   const [lookup, setLookup] = useState(false);
   const finder = useRef(null);
@@ -234,6 +272,12 @@ export default function App() {
 
   const parse = e => { try { return JSON.parse(e.nativeEvent.data); } catch { return {}; } };
 
+  // Sahifa 40 soniyada ochilmasa yoki xato bersa, qayta yuklanadi
+  const loads = useRef([]);
+  const loadStart = i => () => { clearTimeout(loads.current[i]); loads.current[i] = setTimeout(() => webs.current[i]?.reload(), 40000); };
+  const loadEnd = i => () => clearTimeout(loads.current[i]);
+  const loadError = i => () => { clearTimeout(loads.current[i]); loads.current[i] = setTimeout(() => webs.current[i]?.reload(), 5000); };
+
   const cfgs = useRef([]);
   const fails = useRef([]);
   const applyCfg = m => {
@@ -259,7 +303,7 @@ export default function App() {
     if (m.a === 'apply') active.current[m.slot] = !!m.cfg.on;
     if (m.a === 'apply') { cfgs.current[m.slot] = m; fails.current[m.slot] = 0; applyCfg(m); }
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
-    if (m.a === 'sync') { jobErr.current = ''; setJob({ id: Date.now(), list: m.pax }); }
+    if (m.a === 'sync') { queue.current = [...queue.current.filter(o => !m.pax.some(x => x.doc === o.doc)), ...m.pax]; if (!busy.current) startSync(); }
     if (m.a === 'theme') setNight(!!m.night);
     if (m.a === 'stations') { query.current = m.q; setLookup(true); runFind(); }
     if (m.a === 'stclose') { query.current = ''; setLookup(false); }
@@ -338,13 +382,41 @@ export default function App() {
     report({ pdf: data });
   };
 
+  const startSync = () => {
+    if (!queue.current.length) return;
+    busy.current = true; jobErr.current = ''; authTries.current = 0;
+    current.current = queue.current.splice(0);
+    setJob({ id: Date.now(), list: current.current });
+  };
+
+  const endSync = () => {
+    busy.current = false;
+    if (queue.current.length) return startSync();
+    setJob(null);
+    if (shown.current === 3) { shown.current = 0; setView(0); setSite(false); }
+  };
+
+  const failSync = msg => {
+    clearTimeout(waitAuth.current); waitAuth.current = null;
+    current.current.forEach(p => toUi({ type: 'sync', doc: p.doc, ok: false, msg }));
+    queue.current.forEach(p => toUi({ type: 'sync', doc: p.doc, ok: false, msg }));
+    current.current = []; queue.current = [];
+    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', msg);
+    endSync();
+  };
+
   const onSync = e => {
     const m = parse(e);
-    if (m.type === 'sync') { toUi(m); if (!m.ok) jobErr.current = m.msg; }
+    if (m.type === 'sync') { toUi(m); current.current = current.current.filter(p => p.doc !== m.doc); if (!m.ok) jobErr.current = m.msg; }
+    // Kirilmagan: avval akkauntga kiriladi, keyin qolgan yoʻlovchilar davom etadi
+    if (m.type === 'syncauth') {
+      if (++authTries.current > 2) return failSync('Saytda akkauntga kirib boʻlmadi.');
+      setJob(null); lastLogin.current = 0; login(0);
+      waitAuth.current = setTimeout(() => failSync('Akkauntga kirilmadi. Profil boʻlimida login va parolni tekshiring.'), 60000);
+    }
     if (m.type !== 'syncdone') return;
-    const done = () => { setJob(null); if (shown.current === 3) { shown.current = 0; setView(0); setSite(false); } };
-    if (!jobErr.current) return done();
-    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', jobErr.current, [{ text: 'Yopish', onPress: done }, { text: 'Sahifani koʻrish', onPress: () => show(3) }]);
+    if (!jobErr.current) return endSync();
+    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', jobErr.current, [{ text: 'Yopish', onPress: endSync }, { text: 'Sahifani koʻrish', onPress: () => show(3) }]);
   };
 
   const onSite = slot => e => {
@@ -357,6 +429,7 @@ export default function App() {
     if (m.type === 'auth') {
       toUi(m);
       if (m.result === 'ok') {
+        if (waitAuth.current) { clearTimeout(waitAuth.current); waitAuth.current = null; setJob({ id: Date.now(), list: current.current }); }
         tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
@@ -382,7 +455,7 @@ export default function App() {
         <StatusBar barStyle={night ? 'light-content' : 'dark-content'} backgroundColor={night ? '#0C1022' : '#F3F5FF'} />
         <View style={{ flex: 1 }}>
           {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
-            <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)}
+            <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
               domStorageEnabled sharedCookiesEnabled scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false}
               onNavigationStateChange={n => { if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
           </View>)}

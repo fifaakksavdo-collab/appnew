@@ -272,8 +272,12 @@ setInterval(()=>document.querySelectorAll('.wc[data-id]').forEach(c=>{const w=S.
 function paxFields(i){const p=S.people[i]||{},d=String(p.birth||'--').split('-');
 return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}<small>Tugʻilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${inp('doc'+i,'Pasport seriya va raqami (AA1234567)',p.doc||'')}<input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>`}
 function syncPax(list){S.synced=S.synced||{};const todo=list.filter(p=>p&&S.synced[p.doc]!='ok');if(!todo.length)return;todo.forEach(p=>S.synced[p.doc]='wait');save();post({a:'sync',pax:todo})}
+function remember(list){S.synced=S.synced||{};
+const xs=list.map(({last,first,birth,doc,sex})=>({last,first,birth,doc,sex}));
+xs.forEach(x=>{const o=S.people.find(p=>p.doc==x.doc);if(o&&['last','first','birth','sex'].some(k=>o[k]!=x[k]))delete S.synced[x.doc]});
+S.people=[...xs,...S.people.filter(o=>!xs.some(x=>x.doc==o.doc))].slice(0,30);save();syncPax(xs);return xs}
 function addPerson(){const p=readPax(9);if(!p)return warn('Yoʻlovchi maʼlumotlarini kiriting');if(p.err)return warn(p.err);
-const x={last:p.last,first:p.first,birth:p.birth,doc:p.doc,sex:p.sex};S.people=[x,...S.people.filter(o=>o.doc!=x.doc)].slice(0,8);syncPax([x]);draw()}
+remember([p]);draw()}
 const PF=['last','first','bd','bm','by','doc','sex'];
 function readPax(i){const g=k=>v(k+i),pad=x=>x.padStart(2,'0'),raw=PF.map(g);if(!raw.some(x=>x))return null;
 const p={last:g('last').toUpperCase(),first:g('first').toUpperCase(),birth:`${g('by')}-${pad(g('bm'))}-${pad(g('bd'))}`,doc:g('doc').replace(/\s/g,'').toUpperCase(),sex:g('sex'),type:g('type'),pin:g('type')=='st'?g('pin').replace(/\s/g,''):''};
@@ -346,7 +350,8 @@ ${S.open=='p'?`<div class="card">${S.people.map((p,i)=>{const st=(S.synced||{})[
 <div class="card"><small>Bron maʼlumoti va chipta PDF xizmat maʼmuriga yuboriladi.</small></div>`}];
 
 function kind_(b,t){const i=$i('eu');i.type=t;i.value='';i.placeholder=t=='tel'?'+998 90 123 45 67':'ism@pochta.uz';[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x==b))}
-function connect(){const u=v('eu'),p=$i('ep').value;if(!u||!p)return warn('Login va parolni kiriting');S.eu=u;post({a:'cred',u,p});$i('ep').value='';warn('Kirilmoqda, biroz kuting')}
+let connecting=false,retried=false;
+function connect(){const u=v('eu'),p=$i('ep').value;if(!u||!p)return warn('Login va parolni kiriting');S.eu=u;connecting=true;retried=false;post({a:'cred',u,p});$i('ep').value='';warn('Kirilmoqda, biroz kuting')}
 const stField=(id,label)=>`<input type="hidden" id="${id}"><button type="button" class="stf" onclick="stations('${id}')"><small>${label}</small><b id="${id}_t" class="ph">Bekatni tanlang</b></button>`;
 function setSt(id,x){$i(id).value=x;const t=$i(id+'_t');t.textContent=x||'Bekatni tanlang';t.className=x?'':'ph'}
 function swap(){const a=v('from'),b=v('to');setSt('from',b);setSt('to',a)}
@@ -374,21 +379,23 @@ const TABS=[['Bosh',0],['Chiptalar',2],['Kuzatuv',1],['Profil',3]];
 n.innerHTML=TABS.map(([t,i])=>btn(`<span>${icon(i)}</span>${t}`,`openTab(${i})`)).join('');
 function openTab(i){S.tab=i;draw();scrollTo(0,0)}
 function apply(w,slot){post({a:'apply',slot:w?w.slot:slot,...(w?{cfg:{on:true,watch:true,go:true,book:!!+w.book,auto:w.auto!='0',train:w.train,kind:w.kind,cls:w.cls,berth:w.berth,n:+w.n,names:w.names,pax:w.pax||[],ref:+w.ref,near:!!+w.near,split:!!w.split,max:+w.max||0},pins:w.pins,url:w.url,q:{from:w.from,to:w.to,date:w.date}}:{cfg:{on:false,watch:false}}),quiet:S.quiet})}
-function create(){if(!v('from')||!v('to')||!v('date'))return warn('Yoʻnalish va sanani kiriting');
-const slot=free();if(slot===undefined)return warn(FULL);
-const w={slot,id:Date.now(),active:true,since:Date.now()};['from','to','date','train','kind','cls','berth','max','book','ref','auto','seating'].forEach(k=>w[k]=v(k));
+function create(){
 const p=[0,1,2,3].filter(i=>!$i('pax'+i).hidden).map(i=>({...readPax(i),no:i+1})).filter(x=>x.last!==undefined);
 if(!p.length)return warn('Kamida bitta yoʻlovchi maʼlumotini kiriting');
 const e=p.find(x=>x.err);if(e)return warn(e.no+'-yoʻlovchi: '+e.err);
+// Toʻgʻri kiritilgan yoʻlovchi darhol profilga va saytdagi hamrohlarga qoʻshiladi
+const xs=remember(p);
+if(!v('from')||!v('to')||!v('date'))return warn('Yoʻnalish va sanani kiriting');
+const slot=free();if(slot===undefined)return warn(FULL);
+const w={slot,id:Date.now(),active:true,since:Date.now()};['from','to','date','train','kind','cls','berth','max','book','ref','auto','seating'].forEach(k=>w[k]=v(k));
 if(p.some(x=>x.type=='st'&&!x.pin))return warn('Talaba uchun JSHSHIR kiriting');
 if(p.some(x=>x.type=='pen'))w.book='0';
 if(p.some(x=>x.pin&&!/^\d{14}$/.test(x.pin)))return warn('JSHSHIR 14 ta raqam boʻlishi kerak');
-w.pax=p.map(({last,first,birth,doc,sex})=>({last,first,birth,doc,sex}));
+w.pax=xs;
 w.names=p.map(x=>x.last+' '+x.first).join(', ');w.pins=p.map(x=>x.pin).join(',');w.n=p.length;
 if(w.n<2)w.seating='near';w.near=w.seating=='near'?'1':'0';w.split=w.seating=='any';if(!['','kupe','plaskart'].includes(w.cls))w.berth='';
-S.people=[...w.pax,...S.people.filter(o=>!w.pax.some(x=>x.doc==o.doc))].slice(0,8);
 const old=S.watches.find(x=>x.url&&x.from==w.from&&x.to==w.to&&x.date==w.date);if(old)w.url=old.url;
-S.watches.unshift(w);S.cur=w.id;S.tab=0;syncPax(w.pax);draw();apply(w)}
+S.watches.unshift(w);S.cur=w.id;S.tab=0;draw();apply(w)}
 const pdfName=t=>'chipta-'+String(t.route||'').replace(/[^A-Za-z]+/g,'-')+'-'+(t.at||Date.now())+'.pdf';
 function getPdf(i){const t=S.tickets[i];if(t.pdf)return post({a:'save',uri:t.pdf,name:pdfName(t)});
 if(!t.paid)return warn('PDF toʻlovdan keyin chiqadi. Avval chipta toʻlovini yakunlang.');
@@ -403,7 +410,9 @@ if(e.type=='stations'){found=e;paint&&paint();return}
 if(e.type=='watch')L[e.slot]=e.on;
 if(e.type=='sync'){S.synced=S.synced||{};S.synced[e.doc]=e.ok?'ok':'err'}
 if(e.type=='check'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w){if(e.phase=='start')w.lastAt=Date.now();else{w.total=(w.total||0)+1;e.ok?w.okN=(w.okN||0)+1:w.errN=(w.errN||0)+1}}}
-if(e.type=='auth'){S.login=e.result=='ok';closeSheet()}
+if(e.type=='auth'){S.login=e.result=='ok';if(connecting){connecting=false;closeSheet();
+if(e.result!='ok')warn(e.result=='fail'?'Kirilmadi. Login va parolni tekshiring yoki “Saytni ochish” orqali kiring.':'Saytda kirish oynasi ochilmadi. Internetni tekshirib, qayta urining.')}}
+if(!retried&&((e.type=='auth'&&e.result=='ok')||(e.type=='state'&&e.login))){retried=true;syncPax(S.people.filter(p=>(S.synced||{})[p.doc]=='err'))}
 if(e.type=='state'){S.login=e.login;note=e.text}
 if(e.type=='url'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w)w.url=e.url}if(e.type=='bg')bg=e.on;
 if(e.type=='tg')post({a:'tg',text:e.text,tune:S.tune,quiet:S.quiet,alert:1});
