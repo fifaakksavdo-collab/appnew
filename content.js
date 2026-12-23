@@ -189,6 +189,24 @@ function GM_setValue(k, v) {
     try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (err2) { /* ignore */ }
   }
   document.addEventListener('click', unlockAudio, true);
+  // Saytda toʻlov bekor qilinsa (tasdiq oynasi yopilgach) ilovaga qaytamiz
+  var cancelT = null;
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest && e.target.closest('button,a,[role="button"],label');
+    var t = el ? (el.textContent || '').trim() : '';
+    if (!t || t.length > 40 || sessionStorage.getItem('urx_paying') !== '1') return;
+    if (cancelT && /^(yo.?q|нет|no|yopish|закрыть|orqaga|назад)/i.test(t)) { clearInterval(cancelT); cancelT = null; return; }
+    if (cancelT || !/bekor qil|отмен|cancel/i.test(t)) return;
+    var quiet = 0;
+    cancelT = setInterval(function () {
+      var open = [].some.call(document.querySelectorAll('.modal.show,.cdk-overlay-pane,[role="dialog"],[role="alertdialog"],.swal2-popup'), function (d) { return d.offsetParent !== null || d.getClientRects().length; });
+      quiet = open ? 0 : quiet + 1;
+      if (quiet < 8) return;
+      clearInterval(cancelT); cancelT = null;
+      sessionStorage.removeItem('urx_paying');
+      send({ type: 'paycancel' });
+    }, 250);
+  }, true);
   function beep(times) {
     try {
       if (!actx) return;
@@ -211,10 +229,19 @@ function GM_setValue(k, v) {
     var all = t + '\n' + textOf(document.body);
     var pick = function (re) { return (all.match(re) || [])[0] || ''; };
     var x = st.info || {};
+    // Bron vaqti: joy/poyezd koʻringan paytdan toʻlov bosqichigacha
+    var secs = '';
+    try {
+      var found = +sessionStorage.getItem('urx_foundAt') || 0, seat = +sessionStorage.getItem('urx_seatAt') || 0;
+      var from = found && (!seat || (seat >= found && seat - found < 60000)) ? found : seat;
+      if (from && Date.now() - from < 600000) secs = ((Date.now() - from) / 1000).toFixed(2);
+      sessionStorage.removeItem('urx_foundAt'); sessionStorage.removeItem('urx_seatAt');
+    } catch (e) { /* ignore */ }
+    try { sessionStorage.setItem('urx_paying', '1'); } catch (e) { /* ignore */ }
     send({ type: 'pay', tune: cfg.tune, start: st.bookAt || Date.now(), info: {
       train: pick(/(?:^|\s)\d{3}[ ]?[A-ZА-ЯЎ](?=\s|$)/m).trim(), date: pick(/\d{2}\.\d{2}\.\d{4}/),
       time: (t.match(/\b\d{2}:\d{2}\b/g) || [])[0] || '', arrive: (t.match(/\b\d{2}:\d{2}\b/g) || [])[1] || '', car: x.car || savedCar() || parseCar(all), seats: (x.seats || []).join(', '),
-      names: x.names, price: (st.price || '').trim()
+      n: cfg.n, disc: st.discN || 0, secs: secs, names: x.names, price: (st.price || '').trim()
     } });
     showTip(9000);
   }
@@ -244,7 +271,7 @@ function GM_setValue(k, v) {
   function say(t) { if (msg.textContent !== t) msg.textContent = t; }
   function put(el, html) { if (el.urxHtml !== html) { el.urxHtml = html; el.innerHTML = html; } }
   function resetRun() { try { sessionStorage.removeItem('urx_car'); } catch (e) { /* ignore */ } st.kept = []; st.splitNow = false; st.shortAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
-  function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; }
+  function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; st.discN = 0; }
 
   function setOn(v) {
     cfg.on = v; GM_setValue('on', v); $('ur_on').checked = v;
@@ -767,6 +794,7 @@ function GM_setValue(k, v) {
     if (!f.length) f = autoSeats();
     if (f.length) {
       var m0 = st.okM || 0;
+      if (!st.done) try { sessionStorage.setItem('urx_seatAt', String(Date.now())); } catch (e) { /* ignore */ }
       st.pend = { el: f[0], m: m0, before: rawState(f[0]), t: Date.now() };
       fire(f[0], m0);
       say('Joy bosildi, tekshirilmoqda... (topilgan bo\u2018sh joy: ' + f.length + ')');
@@ -815,7 +843,7 @@ function GM_setValue(k, v) {
     })[0];
     var done = chk ? chk.checked : st.okClicked;
     if (st.ds === 3 && done && box && !ok) { box.closest('.modal-layer').dispatchEvent(new MouseEvent('click', { bubbles: true })); return false; }
-    if (done && !box && !ok) { st.okClicked = false; st.dk++; st.ds = 0; st.dt = 0; say(who + ': talaba chegirmasi qo\u2018llandi \u2713'); return false; }
+    if (done && !box && !ok) { st.okClicked = false; st.dk++; st.ds = 0; st.dt = 0; st.discN = (st.discN || 0) + 1; say(who + ': talaba chegirmasi qo\u2018llandi \u2713'); return false; }
     if (st.ds === 0) {
       fire(label, 2); st.ds = 1; st.dt = now; say(who + ': chegirma so\u2018ralmoqda...');
     } else if (st.ds === 1 && box) {
@@ -1072,7 +1100,8 @@ function syncRun(list) {
 
     if (st.pk >= total) {
       if (!discountTick(total)) return;
-      if (cfg.book) {
+      // Tarif limiti: ilova ruxsat bergan joylar sonidan oshsa avto-bron ishlamaydi
+      if (cfg.book && cfg.n <= GM_getValue('allow', 0)) {
         var bb = leafMatch(/joylarni\s*band\s*qilish/i, 'button,a,div,span', 40)[0];
         if (bb && own && (bb.closest('button') || bb).disabled) {
           if (!st.waitAt) st.waitAt = now;
@@ -1096,6 +1125,7 @@ function syncRun(list) {
       } else {
         st.finished = true;
         say('\u2705 Yo\u2018lovchilar qo\u2018shildi. \u201CJoylarni band qilish\u201D ni o\u2018zingiz bosing');
+        notify('Joy topildi! O\u2018zingiz band qiling', 5);
       }
       return;
     }
@@ -1146,7 +1176,7 @@ function syncRun(list) {
         if (!st.told) { st.told = true; notify('Mos poyezd chiqdi, o\u2018zingiz tanlang', 5); }
         return;
       }
-      try { sessionStorage.setItem('urx_train', txt); } catch (e) { /* ignore */ }
+      try { sessionStorage.setItem('urx_train', txt); sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
       if (st.chk) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
       fire(b);
       st.lastTrain = id;
@@ -1159,7 +1189,7 @@ function syncRun(list) {
     // 6 soniyadan keyin poyezdlar ro'yxati ko'rinsa muvaffaqiyatli, aks holda xatolik
     if (st.chk && now - st.chk >= 6000) { st.chk = 0; send({ type: 'check', phase: 'end', ok: btns.length > 0 }); }
     var ref = cfg.ref * 1000;
-    if ((window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000) {
+    if (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
       send({ type: 'check', phase: 'start' });
       if (s) { fire(s); st.chk = now; } else send({ type: 'check', phase: 'end', ok: false });
