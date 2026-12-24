@@ -21,11 +21,12 @@ jobs:
         run: |
           npx --yes create-expo-app@latest app --template blank
           cp App.js app/App.js
+          mkdir -p app/assets && cp assets/icon.png assets/adaptive-icon.png assets/splash-icon.png assets/notification-icon.png app/assets/
           node -e "const fs=require('fs');fs.writeFileSync('app/code.js','export default '+JSON.stringify(fs.readFileSync('content.js','utf8')))"
           node -e "const fs=require('fs');fs.writeFileSync('app/uihtml.js','export default '+JSON.stringify(fs.readFileSync('ui.html','utf8')))"
           node -e "const e=process.env;require('fs').writeFileSync('app/ver.js','export default '+JSON.stringify({build:+e.GITHUB_RUN_NUMBER,repo:e.GITHUB_REPOSITORY}))"
           cd app
-          npx expo install react-native-webview expo-keep-awake expo-secure-store react-native-safe-area-context expo-intent-launcher expo-notifications expo-file-system expo-sharing react-native-background-actions@^4.1.1
+          npx expo install react-native-webview expo-keep-awake expo-secure-store react-native-safe-area-context expo-intent-launcher expo-notifications expo-file-system expo-sharing expo-splash-screen react-native-background-actions@^4.1.1
           node -e "const f=require('./app.json');f.expo.name='ChiptaBron';f.expo.android={...f.expo.android,package:'uz.bilet.kuzatuv',versionCode:+process.env.GITHUB_RUN_NUMBER};f.expo.version='1.0.'+process.env.GITHUB_RUN_NUMBER;require('fs').writeFileSync('app.json',JSON.stringify(f))"
           cat > bg-plugin.js <<'EOF'
           const { withAndroidManifest } = require('expo/config-plugins');
@@ -41,9 +42,20 @@ jobs:
           });
           EOF
           node -e "const f=require('./app.json');f.expo.plugins=[...(f.expo.plugins||[]),'./bg-plugin.js'];require('fs').writeFileSync('app.json',JSON.stringify(f))"
+          cat > brand.js <<'EOF'
+          const fs = require('fs'), f = require('./app.json'), e = f.expo, bg = '#0F2A55';
+          e.icon = './assets/icon.png';
+          e.android.adaptiveIcon = { foregroundImage: './assets/adaptive-icon.png', backgroundColor: bg };
+          delete e.splash;
+          e.plugins = (e.plugins || []).filter(p => [].concat(p)[0] !== 'expo-splash-screen');
+          e.plugins = e.plugins.filter(p => [].concat(p)[0] !== 'expo-notifications');
+          e.plugins.push(['expo-notifications', { icon: './assets/notification-icon.png', color: '#1668E8' }]);
+          e.plugins.push(['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 288, resizeMode: 'contain', backgroundColor: bg }]);
+          fs.writeFileSync('app.json', JSON.stringify(f));
+          EOF
+          node brand.js
           npx expo prebuild --platform android
-          # Ochilishdagi standart Expo rasmini shaffof rasm bilan almashtirish
-          find android/app/src/main/res -name 'splashscreen_logo.png' -exec sh -c 'echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII= | base64 -d > "$1"' _ {} \;
+          ls android/app/src/main/res/drawable*/notification_icon.png
       - name: APK yigʻish
         run: cd app/android && ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
