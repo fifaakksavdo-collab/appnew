@@ -218,11 +218,13 @@ async function redeem(env, m) {
   return { code: signed };
 }
 const limits = new Map();
-function limited(ip) { const now = Date.now(), item = limits.get(ip); if (!item || now - item.start > 60000) { limits.set(ip, { start: now, count: 1 }); return false; } item.count++; return item.count > 30; }
+function limited(ip) { const now = Date.now(), item = limits.get(ip); if (!item || now - item.start > 60000) { limits.set(ip, { start: now, count: 1 }); return false; } item.count++; return item.count > 120; }
 export default {
   async fetch(req, env) {
     const { pathname, origin, host } = new URL(req.url);
     env = { ...env, HOST: host };
+    // Nusxalashda qo‘shilib qolgan bo‘shliqlar tokenni buzmasin
+    for (const n of ['BOT_TOKEN', 'USER_BOT_TOKEN', 'CHAT_ID']) if (env[n]) env[n] = String(env[n]).trim();
     try {
       if (req.method === 'GET') return pathname === '/setup' ? await setup(env, origin) : text('Ishlayapti');
       if (req.method !== 'POST') return text('Method not allowed', 405);

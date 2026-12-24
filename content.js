@@ -195,13 +195,18 @@ function GM_setValue(k, v) {
     var el = e.target && e.target.closest && e.target.closest('button,a,[role="button"],label');
     var t = el ? (el.textContent || '').trim() : '';
     if (!t || t.length > 40 || sessionStorage.getItem('urx_paying') !== '1') return;
+    // Bekor qilish tasdiqlandi: sayt ko‘rinib turmasin, darhol ilovaga qaytamiz
+    if (cancelT && /^(ha($|[ ,])|да($|[ ,])|yes|tasdiq|подтверд)/i.test(t)) {
+      clearInterval(cancelT); cancelT = null;
+      sessionStorage.removeItem('urx_paying'); send({ type: 'paycancel' }); return;
+    }
     if (cancelT && /^(yo.?q|нет|no|yopish|закрыть|orqaga|назад)/i.test(t)) { clearInterval(cancelT); cancelT = null; return; }
     if (cancelT || !/bekor qil|отмен|cancel/i.test(t)) return;
     var quiet = 0;
     cancelT = setInterval(function () {
       var open = [].some.call(document.querySelectorAll('.modal.show,.cdk-overlay-pane,[role="dialog"],[role="alertdialog"],.swal2-popup'), function (d) { return d.offsetParent !== null || d.getClientRects().length; });
       quiet = open ? 0 : quiet + 1;
-      if (quiet < 8) return;
+      if (quiet < 3) return;
       clearInterval(cancelT); cancelT = null;
       sessionStorage.removeItem('urx_paying');
       send({ type: 'paycancel' });
@@ -939,7 +944,7 @@ function GM_setValue(k, v) {
     var m = serie && p.doc.match(/^([A-Z-]+)(\d+)$/);
     var num = m ? m[2] : p.doc;
     if (serie) put(serie, m ? m[1] : '', eq(m ? m[1] : ''), 'pasport seriyasi');
-    put(doc, num, function (v) { return v.replace(/\s/g, '').toUpperCase() === num; }, 'pasport raqami');
+    put(doc, num, function (v) { return v.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === num.replace(/[^A-Za-z0-9]/g, ''); }, 'pasport raqami');
     // Jins: matnli tugma/radio, qiymatli radio yoki select belgilanadi
     var sex = p.sex === 'F' ? /^(AYOL|АЁЛ|ЖЕНСКИЙ|ЖЕНЩИНА|ЖЕН|FEMALE)$/ : /^(ERKAK|ЭРКАК|МУЖСКОЙ|МУЖЧИНА|МУЖ|MALE)$/;
     var val = p.sex === 'F' ? /^(F|FEMALE|AYOL|W)$/i : /^(M|MALE|ERKAK)$/i;
@@ -960,7 +965,8 @@ function GM_setValue(k, v) {
       var o = [].slice.call(f.e.options).filter(function (x) { return sex.test(norm(x.textContent)); })[0];
       if (o && f.e.value !== o.value) setValue(f.e, o.value);
     });
-    if (p.reg && !pickRegion(block, p.reg)) missing.push('viloyat');
+    // Viloyat maydoni yo‘q formada uni talab qilmaymiz
+    if (p.reg && /BERILGAN VILOYAT/.test(norm(block.textContent)) && !pickRegion(block, p.reg)) missing.push('viloyat');
     return missing.length ? missing : true;
   }
   // “Hujjat berilgan viloyat” ro‘yxati: ochiladi, so‘ng mos band bosiladi
@@ -1005,7 +1011,7 @@ function syncRun(list) {
       if (now - t0 > 6000) { clearInterval(iv); if (now - (+sessionStorage.getItem('urx_reauth') || 0) > 60000) { sessionStorage.setItem('urx_reauth', now); location.href = PASSENGERS_URL; } else post({ type: 'syncauth' }); }
       return;
     }
-    if (now - t0 > 25000) {
+    if (now - t0 > 45000) {
       var seen = all('input,button').map(function (e) { return e.getAttribute('placeholder') || e.getAttribute('formcontrolname') || e.textContent.trim(); }).filter(Boolean).slice(0, 14).join(', ');
       return next(false, (sent ? 'Saqlanganini tasdiqlab bo‘lmadi. ' : 'Forma topilmadi yoki to‘lmadi. ') + (miss ? 'To‘lmagan: ' + miss + '. ' : '') + 'Sahifada: ' + seen);
     }
@@ -1018,9 +1024,9 @@ function syncRun(list) {
     }
     if (!adding && location.pathname.indexOf('/cabinet/passengers') < 0) { if (now - t0 > 1000) location.href = PASSENGERS_URL; return; }
     var table = all('.added-passengers')[0];
-    var found = table && all('tr', table).some(function (r) { return r.textContent.replace(/\s/g, '').toUpperCase().indexOf(p.doc) >= 0; });
+    var found = table && all('tr', table).some(function (r) { return r.textContent.replace(/[\s-]/g, '').toUpperCase().indexOf(p.doc.replace(/-/g, '')) >= 0; });
     // Jadval boshqacha chizilsa ham: saqlagandan keyin forma yopilib, hujjat raqami sahifada ko‘rinsa
-    if (found || (!fam && !adding && document.body.textContent.replace(/\s/g, '').toUpperCase().indexOf(p.doc) >= 0)) return next(true, '');
+    if (found || (!fam && !adding && document.body.textContent.replace(/[\s-]/g, '').toUpperCase().indexOf(p.doc.replace(/-/g, '')) >= 0)) return next(true, '');
     if (sent) return;
     // Jadval bo‘lib-bo‘lib chiziladi: takror qo‘shmaslik uchun barqarorlashishini kutamiz
     var n = table ? all('tr', table).length : 0;
@@ -1038,6 +1044,7 @@ function syncRun(list) {
     miss = '';
     var save = buttons(/SAQLASH|QOSHISH|TASDIQLASH|СОХРАНИТЬ|ДОБАВИТЬ/, box).pop();
     if (save) { sent = now; save.click(); }
+    else miss = 'saqlash tugmasi faol emas; xato maydonlar: ' + (all('[formcontrolname].ng-invalid', box).map(function (e) { return e.getAttribute('formcontrolname'); }).join(', ') || 'aniqlanmadi');
   }, 150);
 }
   /*ENDSYNC*/

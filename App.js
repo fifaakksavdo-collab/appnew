@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState } from 'react-native';
+import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState, TextInput, Image, ScrollView, StyleSheet, Modal } from 'react-native';
 import * as NavBar from 'expo-navigation-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -14,22 +14,65 @@ import code from './code';
 import ui from './uihtml';
 import VER from './ver';
 
-// GitHub Releases'dagi oxirgi versiyani tekshiradi, APK'ni yuklab o‘rnatish oynasini ochadi
-async function checkUpdate() {
-  try {
-    const base = `https://github.com/${VER.repo}/releases/latest/download/`;
-    const v = await (await fetch(base + 'version.json?t=' + Date.now())).json();
-    if (!(v.build > VER.build)) return;
-    const install = async () => {
-      try {
-        const { uri, status } = await FS.downloadAsync(base + 'ChiptaBron.apk', FS.cacheDirectory + 'update-' + v.build + '.apk');
-        if (status !== 200) throw new Error('HTTP ' + status);
-        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(uri), flags: 1, type: 'application/vnd.android.package-archive' });
-      } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
-    };
-    Alert.alert('Yangi versiya bor', 'Yuklab o‘rnatilsinmi? Yuklash biroz vaqt oladi.', [{ text: 'Keyinroq' }, { text: 'Yangilash', onPress: install }]);
-  } catch { /* internet yo‘q yoki hali release yo‘q */ }
+// GitHub Releases'dagi oxirgi versiyani tekshiradi. Yangisi bo‘lsa raqamini qaytaradi
+const RELEASE = `https://github.com/${VER.repo}/releases/latest/download/`;
+async function findUpdate() {
+  const r = await fetch(RELEASE + 'version.json?t=' + Date.now());
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const v = await r.json();
+  return v.build > VER.build ? v.build : 0;
 }
+
+function UpdateScreen({ build, skin, onClose }) {
+  const [pct, setPct] = useState(null);
+  const install = async () => {
+    try {
+      setPct(0);
+      const job = FS.createDownloadResumable(RELEASE + 'ChiptaBron.apk', FS.cacheDirectory + 'update-' + build + '.apk', {},
+        p => p.totalBytesExpectedToWrite > 0 && setPct(Math.round(100 * p.totalBytesWritten / p.totalBytesExpectedToWrite)));
+      const res = await job.downloadAsync();
+      if (res.status !== 200) throw new Error('HTTP ' + res.status);
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(res.uri), flags: 1, type: 'application/vnd.android.package-archive' });
+    } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
+    setPct(null);
+  };
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={U.bg}>
+        <View style={[U.card, { backgroundColor: skin.card }]}>
+          <View style={[U.top, { backgroundColor: skin.accent }]}>
+            <Text style={U.icon}>🚀</Text>
+            <Text style={U.title}>YANGILANISH!!!</Text>
+            <Text style={U.ver}>Versiya 1.0.{build}</Text>
+          </View>
+          <View style={U.body}>
+            <Text style={[U.text, { color: skin.night ? '#F3F5FF' : '#141B3C' }]}>Ilovaning yangi versiyasini o‘rnating</Text>
+            {pct !== null && <View style={U.bar}><View style={[U.fill, { width: pct + '%', backgroundColor: skin.accent2 }]} /></View>}
+            <Pressable disabled={pct !== null} onPress={install} style={[U.btn, { backgroundColor: skin.accent2 }]}>
+              <Text style={U.btnText}>{pct === null ? 'O‘rnatish' : 'Yuklanmoqda ' + pct + '%'}</Text>
+            </Pressable>
+            <Pressable onPress={onClose} style={U.later}><Text style={{ color: '#8A93B8', fontWeight: '700' }}>Keyinroq</Text></Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+const U = StyleSheet.create({
+  bg: { flex: 1, backgroundColor: '#000000B0', justifyContent: 'center', padding: 24 },
+  card: { borderRadius: 30, overflow: 'hidden' },
+  top: { alignItems: 'center', paddingVertical: 28, borderBottomWidth: 5, borderBottomColor: '#FFC531' },
+  icon: { fontSize: 56 },
+  title: { color: '#FFC531', fontSize: 30, fontWeight: '900', marginTop: 8 },
+  ver: { color: '#FFFFFFCC', marginTop: 4 },
+  body: { padding: 22 },
+  text: { fontSize: 18, fontWeight: '700', textAlign: 'center', marginBottom: 18 },
+  bar: { height: 10, borderRadius: 5, backgroundColor: '#8A93B833', overflow: 'hidden', marginBottom: 14 },
+  fill: { height: 10 },
+  btn: { borderRadius: 18, paddingVertical: 16, alignItems: 'center' },
+  btnText: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  later: { alignItems: 'center', paddingTop: 14 },
+});
 
 // Server manzilini yozing. Bot tokeni faqat serverda turadi.
 const SERVER = 'https://chiptabron.fifaakksavdo.workers.dev';
@@ -84,6 +127,10 @@ var track = function(method, url){ var path = pathOf(url), r = { t: Date.now(), 
 var finish = function(r, status){
   var i = pend.indexOf(r); if (i >= 0) pend.splice(i, 1);
   if (status !== 401 || /auth|login/.test(r.path)) return;
+  // Bitta 401 da o‘chirmaymiz: sayt tokenni o‘zi yangilashi mumkin. 30 soniyada 3 marta bo‘lsa tozalanadi
+  var hits = JSON.parse(sessionStorage.getItem('urx_401') || '[]').filter(function(t){ return Date.now() - t < 30000 }).concat(Date.now());
+  sessionStorage.setItem('urx_401', JSON.stringify(hits));
+  if (hits.length < 3) return;
   var keys = [];
   [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
   if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); location.reload() }
@@ -111,7 +158,7 @@ window.__urxLogin = function(u, p){
     var form = document.querySelector('form.login__form');
     if (!sent && !form && n > 3 && urxIn()) return done('ok');
     if (++n > 30) return done(sent ? 'fail' : urxIn() ? 'ok' : 'noform');
-    if (sent) { if (!form) done('ok'); return }
+    if (sent) { if (!form && (urxIn() || location.pathname.indexOf('/auth') < 0)) done('ok'); return }
     if (!form) { var a = document.querySelector('a.login-link'); if (a && n % 6 === 1) a.click(); return }
     var mail = u.indexOf('@') > 0;
     var tab = Array.from(document.querySelectorAll('.tab__item')).filter(function(e){ return e.textContent.trim().toUpperCase() === (mail ? 'POCHTA' : 'TELEFON') })[0];
@@ -121,8 +168,8 @@ window.__urxLogin = function(u, p){
     if (!user || !pw) return;
     var digits = u.split('').filter(function(c){ return c >= '0' && c <= '9' }).join('');
     set(user, mail ? u : digits.slice(-9)); set(pw, p);
-    setTimeout(function(){ var s = Array.from(box.querySelectorAll('button')).filter(function(e){ return vis(e) && !e.disabled && (e.type === 'submit' || /kirish|войти/i.test(e.textContent)) })[0]; if (s) s.click() }, 500);
-    sent = true; n = 15;
+    setTimeout(function(){ var s = Array.from(box.querySelectorAll('button')).filter(function(e){ return vis(e) && !e.disabled && (e.type === 'submit' || /kirish|войти/i.test(e.textContent)) })[0]; if (s) s.click(); else sent = false }, 500);
+    sent = true; n = 5;
   }, 1000);
 };
 var search = function(q){
@@ -232,7 +279,7 @@ const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Jav
 // Sayt login so‘rayapti, demak eski token yaroqsiz: tozalab, qaytadan kiriladi
 const loginScript = (u, p) => `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
-[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ var t = (String(s.getItem(k)).match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./) || [])[0]; if (k.indexOf('urx') === 0 || !t) return; try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; if (x && x * 1000 < Date.now()) s.removeItem(k) } catch (e) {} }) });
+[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ var ts = String(s.getItem(k)).match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g); if (k.indexOf('urx') === 0 || !ts) return; try { if (ts.every(function(t){ var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return x && x * 1000 < Date.now() })) s.removeItem(k) } catch (e) {} }) });
 ${LOGIN}
 window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
 })(); true;`;
@@ -248,9 +295,155 @@ ${SYNC}
 syncRun(${JSON.stringify(list)});
 })(); true;`;
 
+// To‘lov: karta ma’lumoti saqlanmaydi va serverga yuborilmaydi, faqat bank sahifasiga kiritiladi
+const num = s => Number(String(s || '').replace(/\s/g, '').replace(/[.,]\d{2}(?!\d)/, '').replace(/\D/g, ''));
+const payScript = d => `(function(d){
+var post = function(s){ window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'paystep', step: s })) };
+var vis = function(e){ return e.offsetWidth > 0 && !e.closest('#urx') };
+var all = function(s){ return Array.from(document.querySelectorAll(s)).filter(vis) };
+var set = function(el, v){ el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); ['input','keyup','change','blur'].forEach(function(n){ el.dispatchEvent(new Event(n, { bubbles: true })) }) };
+var button = function(re){ return all('button,input[type=submit]').filter(function(b){ return !b.disabled && re.test((b.textContent || b.value || '').trim()) })[0] };
+var text = document.body.innerText || '';
+if (location.protocol !== 'https:') return;
+if (location.hostname === 'eticket.uzrailpass.uz') {
+  if (window.__urxPaid || d.sent) return post('back');
+  var main = window.__urxBtn || (window.__urxBtn = button(/^Usulni tanlang$/i) || all('button').filter(function(b){ return /^Usulni tanlang$/i.test(b.textContent.trim()) })[0]);
+  var radio = all('div,label').filter(function(e){ var t = e.innerText || ''; return /Shaxsiy/.test(t) && /UZCARD|HUMO/i.test(t) && !/Korporativ/.test(t) }).pop();
+  if (!radio) return;
+  if (!window.__urxPicked) { window.__urxPicked = true; (radio.closest('label') || radio.parentElement || radio).click(); radio.click(); return }
+  var box = all('input[type=checkbox]').pop() || document.querySelector('input[type=checkbox]');
+  if (box && !box.checked) { box.click(); return }
+  if (main && !main.disabled && !/Usulni tanlang/i.test(main.textContent) && !window.__urxGone) { window.__urxGone = true; main.click() }
+  return;
+}
+if (!/(^|[.])hamkorbank[.]uz$/.test(location.hostname)) return;
+var card = all('input').filter(function(e){ return /karta raqam|номер карт|card number/i.test(e.placeholder || '') })[0];
+if (card && !d.sent && !window.__urxPaid) {
+  var m = text.match(/([0-9][0-9 \\u00a0]*)[.,][0-9]{2}\\s*so/i);
+  if (!m) return;
+  if (Number(m[1].replace(/[^0-9]/g, '')) !== d.price) return post('price');
+  if (card.value.replace(/[^0-9]/g, '') !== d.card) { set(card, d.card); return }
+  var exp = all('input').filter(function(e){ return e !== card && /^(text|tel|number|password)$/.test(e.type) });
+  if (exp.length === 2) { if (exp[0].value !== d.mm) { set(exp[0], d.mm); return } if (exp[1].value !== d.yy) { set(exp[1], d.yy); return } }
+  else if (exp.length) return;
+  else if (!window.__urxWait) { window.__urxWait = Date.now(); return }
+  else if (Date.now() - window.__urxWait < 2500) return;
+  var pay = button(/^To.{0,2}lov$/i);
+  if (pay && exp.length === 2) { window.__urxPaid = true; post('sent'); pay.click() }
+  return;
+}
+if (card || !d.sent) return;
+var codes = all('input').filter(function(e){ return /^(text|tel|number|password)$/.test(e.type) });
+if (codes.length !== 1 || !(codes[0].autocomplete === 'one-time-code' || /sms|смс|kod|код/i.test(text))) return;
+if (!d.otp) return post(codes[0].maxLength >= 4 && codes[0].maxLength <= 8 ? 'otp' + codes[0].maxLength : 'otp');
+if (window.__urxOtp === d.otp) return;
+var ok = button(/tasdiq|yubor|to.{0,2}lov|подтверд|оплат|davom/i);
+set(codes[0], d.otp);
+if (ok || button(/tasdiq|yubor|to.{0,2}lov|подтверд|оплат|davom/i)) { window.__urxOtp = d.otp; post('otpsent'); button(/tasdiq|yubor|to.{0,2}lov|подтверд|оплат|davom/i).click() }
+})(${JSON.stringify(d)}); true;`;
+
+const LOGO_UZCARD = 'data:image/png;base64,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';
+const LOGO_HUMO = 'data:image/png;base64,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';
+// Karta turi raqam boshidan aniqlanadi
+const cardBrand = n => /^(8600|5614|6262)/.test(n) ? 'uzcard' : /^9860/.test(n) ? 'humo' : '';
+
+const P = StyleSheet.create({
+  wrap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 4, backgroundColor: '#F4F6FB' },
+  body: { padding: 20, paddingTop: 36, paddingBottom: 40 },
+  head: { backgroundColor: '#0F2A55', borderRadius: 20, padding: 20, marginBottom: 16 },
+  box: { backgroundColor: '#fff', borderRadius: 20, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#E3E8F2' },
+  brands: { flexDirection: 'row', gap: 12, marginBottom: 16 },
+  brand: { flex: 1, height: 68, borderRadius: 14, borderWidth: 2, borderColor: '#E3E8F2', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  logo: { width: '70%', height: 44 },
+  label: { fontSize: 13, color: '#5B6786', marginBottom: 6 },
+  field: { height: 54, borderWidth: 1.5, borderColor: '#D5DCEA', borderRadius: 14, paddingHorizontal: 16, fontSize: 19, color: '#0F172A', backgroundColor: '#FAFBFE' },
+  focus: { borderColor: '#1668E8', backgroundColor: '#fff' },
+  cells: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  cell: { flex: 1, height: 58, borderWidth: 1.5, borderColor: '#D5DCEA', borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FAFBFE' },
+  digit: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
+  hidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.01 },
+});
+
+function PaySheet({ price, stage, otpLen, onPay, onOtp, onSite, onClose }) {
+  const [card, setCard] = useState('');
+  const [exp, setExp] = useState('');
+  const [otp, setOtp] = useState('');
+  const [agree, setAgree] = useState(false);
+  const [focus, setFocus] = useState('');
+  const expRef = useRef(null);
+  const mm = exp.slice(0, 2), yy = exp.slice(2);
+  const brand = cardBrand(card);
+  const ready = card.length === 16 && +mm >= 1 && +mm <= 12 && yy.length === 2 && agree;
+  const typeCard = v => {
+    const n = v.replace(/\D/g, '').slice(0, 16);
+    setCard(n);
+    if (n.length === 16 && card.length < 16) expRef.current?.focus();
+  };
+  const typeExp = v => {
+    let n = v.replace(/\D/g, '');
+    if (n.length === 1 && +n > 1) n = '0' + n;
+    setExp(n.slice(0, 4));
+  };
+  const input = name => ({ style: [P.field, focus === name && P.focus], onFocus: () => setFocus(name), onBlur: () => setFocus(''), placeholderTextColor: '#A3ADC4', keyboardType: 'number-pad' });
+  const btn = (t, on, f) => <Pressable onPress={on ? f : undefined} accessibilityRole="button" style={{ backgroundColor: on ? '#1668E8' : '#B7C0D4', padding: 17, borderRadius: 14, marginBottom: 12 }}><Text style={{ color: '#fff', textAlign: 'center', fontWeight: '700', fontSize: 16 }}>{t}</Text></Pressable>;
+  const link = (t, f) => <Pressable onPress={f} style={{ padding: 12 }}><Text style={{ color: '#1668E8', textAlign: 'center' }}>{t}</Text></Pressable>;
+  // Belgilar bosilmaydi: faqat aniqlangan karta turi yonadi
+  const mark = (id, src, color) => <View style={[P.brand, brand === id && { borderColor: color }, brand !== id && { opacity: 0.35 }]} accessibilityLabel={id + (brand === id ? ' aniqlandi' : '')}>
+    <Image source={{ uri: src }} style={P.logo} resizeMode="contain" />
+  </View>;
+  return (
+    <View style={P.wrap}>
+      <ScrollView contentContainerStyle={P.body} keyboardShouldPersistTaps="handled">
+        <View style={P.head}>
+          <Text style={{ color: '#B9C8EA' }}>Chipta narxi</Text>
+          <Text style={{ fontSize: 30, fontWeight: '800', color: '#fff' }}>{price.toLocaleString('ru-RU')} so‘m</Text>
+        </View>
+        {stage === 'form' && <>
+          <View style={P.brands}>{mark('uzcard', LOGO_UZCARD, '#10247A')}{mark('humo', LOGO_HUMO, '#B8973F')}</View>
+          <View style={P.box}>
+            <Text style={P.label}>Karta raqami</Text>
+            <TextInput {...input('card')} placeholder="0000 0000 0000 0000" maxLength={19} value={card.replace(/(\d{4})(?=\d)/g, '$1 ')} onChangeText={typeCard} autoComplete="cc-number" />
+            {card.length >= 4 && !brand && <Text style={{ color: '#B45309', marginTop: 6 }}>Karta turi aniqlanmadi. Raqamni tekshiring.</Text>}
+            <Text style={[P.label, { marginTop: 14 }]}>Amal qilish muddati</Text>
+            <TextInput ref={expRef} {...input('exp')} placeholder="OO/YY" maxLength={5} value={exp.length > 2 ? mm + '/' + yy : exp} onChangeText={typeExp} />
+          </View>
+          <Pressable onPress={() => setAgree(!agree)} accessibilityRole="checkbox" accessibilityState={{ checked: agree }} style={{ flexDirection: 'row', gap: 10, marginBottom: 4 }}>
+            <Text style={{ fontSize: 20, color: '#1668E8' }}>{agree ? '☑' : '☐'}</Text>
+            <Text style={{ flex: 1, color: '#0F172A' }}>«O‘zbekiston temir yo‘llari» ommaviy ofertasi va tashish shartlarini qabul qilaman</Text>
+          </Pressable>
+          {link('Shartlarni saytda o‘qish', onSite)}
+          {btn('To‘lash', ready, () => { onPay({ card, mm, yy }); setCard(''); setExp(''); })}
+          {link('Yopish', onClose)}
+        </>}
+        {stage === 'otp' && <>
+          <View style={P.box}>
+            <Text style={P.label}>SMS orqali kelgan kod</Text>
+            {/* Bitta yashirin maydon: raqamlar kataklarga ketma-ket tushadi, o‘chirish ham ishlaydi */}
+            <View>
+              <View style={P.cells}>{Array.from({ length: otpLen }, (_, i) => <View key={i} style={[P.cell, i === Math.min(otp.length, otpLen - 1) && P.focus]}><Text style={P.digit}>{otp[i] || ''}</Text></View>)}</View>
+              <TextInput style={P.hidden} autoFocus caretHidden keyboardType="number-pad" autoComplete="sms-otp" textContentType="oneTimeCode" maxLength={otpLen} value={otp} onChangeText={v => setOtp(v.replace(/\D/g, ''))} />
+            </View>
+          </View>
+          {btn('Tasdiqlash', otp.length === otpLen, () => { onOtp(otp); setOtp(''); })}
+        </>}
+        {(stage === 'work' || stage === 'check') && <View style={P.box}><Text style={{ color: '#0F172A', fontSize: 16 }}>Bank sahifasi bilan ishlanmoqda. Ilovani yopmang va qayta to‘lamang.</Text></View>}
+        {stage !== 'form' && link('Bank sahifasini ko‘rsatish', onSite)}
+      </ScrollView>
+    </View>
+  );
+}
+
 export default function App() {
   useKeepAwake();
-  useEffect(() => { checkUpdate(); }, []);
+  const [update, setUpdate] = useState(0);
+  // Ochilganda, ilovaga qaytganda va har 30 daqiqada tekshiriladi
+  useEffect(() => {
+    const check = () => findUpdate().then(b => b && setUpdate(b)).catch(() => {});
+    check();
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') check(); });
+    const t = setInterval(check, 1800000);
+    return () => { sub.remove(); clearInterval(t); };
+  }, []);
   // To‘liq ekran: pastki tizim paneli yashiriladi, ilovaga qaytganda qayta qo‘llanadi
   useEffect(() => {
     const full = () => { try { if (NavBar.NavigationBar?.setHidden) NavBar.NavigationBar.setHidden(true); else NavBar.setVisibilityAsync?.('hidden')?.catch(() => {}); } catch {} StatusBar.setHidden(true); };
@@ -263,6 +456,39 @@ export default function App() {
   const [view, setView] = useState(0);
   const web = { get current() { return webs.current[shown.current]; } };
   const show = i => { shown.current = i; setView(i); setSite(true); };
+  const [pay, setPay] = useState(null);
+  const payData = useRef(null);
+  const [otpLen, setOtpLen] = useState(6);
+  const prices = useRef([]);
+  const stage = s => setPay(p => p && { ...p, stage: s });
+  const closePay = () => { payData.current = null; setPay(null); };
+  const paySite = () => { const slot = payData.current?.slot || 0; closePay(); show(slot); };
+  const openPay = slot => {
+    const price = num(prices.current[slot]);
+    if (!price) return show(slot);
+    payData.current = { slot, price, started: false };
+    setSite(false);
+    setPay({ price, stage: 'form' });
+  };
+  useEffect(() => {
+    const t = setInterval(() => {
+      const d = payData.current;
+      if (!d || !d.started) return;
+      // 40 soniya siljish bo‘lmasa sahifaning o‘zi ko‘rsatiladi: tugma qayta bosilmaydi
+      if (d.wait !== 'otp' && Date.now() - d.at > 40000) { paySite(); Alert.alert('To‘lov', 'Holatni sahifada tekshiring. Pul yechilgan bo‘lsa, qayta to‘lamang.'); return; }
+      webs.current[d.slot]?.injectJavaScript(payScript({ price: d.price, card: d.card, mm: d.mm, yy: d.yy, sent: d.sent, otp: d.otp }));
+    }, 900);
+    return () => clearInterval(t);
+  }, []);
+  const payStep = step => {
+    const d = payData.current;
+    if (!d) return;
+    if (step === 'price') { paySite(); Alert.alert('Narx mos kelmadi', 'To‘lov bosilmadi. Summani sahifada tekshiring.'); }
+    if (step === 'sent') { d.sent = true; d.at = Date.now(); delete d.card; delete d.mm; delete d.yy; stage('check'); }
+    if (/^otp\d?$/.test(step) && d.wait !== 'otp') { d.wait = 'otp'; delete d.otp; setOtpLen(+step.slice(3) || 6); stage('otp'); }
+    if (step === 'otpsent') { delete d.otp; d.wait = ''; d.at = Date.now(); stage('check'); }
+    if (step === 'back' && d.sent) { paySite(); Alert.alert('To‘lov', 'Natijani saytda tekshiring.'); }
+  };
   const app = useRef(null);
   const timers = useRef([]);
   const [site, setSite] = useState(false);
@@ -275,7 +501,7 @@ export default function App() {
   const busy = useRef(false);
   const waitAuth = useRef(null);
   const authTries = useRef(0);
-  const [night, setNight] = useState(false);
+  const [skin, setSkin] = useState({ night: false, bg: '#F1F6FF', accent: '#0A34A8', accent2: '#1668E8', card: '#FFFFFF' });
   const [lookup, setLookup] = useState(false);
   const finder = useRef(null);
   const query = useRef('');
@@ -340,11 +566,21 @@ export default function App() {
     })(); true;`);
   };
 
+  // Telegram natijasi sayt kirishni tasdiqlaguncha kutib turadi
+  const pendingTg = useRef(null);
+  const commitTg = () => {
+    const t = pendingTg.current;
+    if (!t) return;
+    pendingTg.current = null;
+    SecureStore.setItemAsync('tguser', t.name).then(() => toUi({ type: 'tguser', ...t })).catch(() => {});
+  };
+  const lastTg = useRef(0);
   const saveTg = u => {
     if (!u || !u.id) return;
     const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yo‘q)`;
     const photo = /^https:\/\/t\.me\/[^"'<>\s]+$/.test(u.photo_url || '') ? u.photo_url : '';
-    SecureStore.setItemAsync('tguser', name).then(() => toUi({ type: 'tguser', name, photo })).catch(() => {});
+    pendingTg.current = { name, photo };
+    if (okSlots.current.some(Boolean)) commitTg();
   };
   // Telegram kirishdan qaytganda natija manzilda keladi: #tgAuthResult=...
   const tgFromUrl = url => {
@@ -383,6 +619,24 @@ export default function App() {
     return false;
   };
 
+  // Saytdagi eski sessiyani tozalaydi, aks holda oldingi akkaunt ulanib qoladi
+  const signOut = () => {
+    okSlots.current = [];
+    [0, 1, 2].forEach(i => webs.current[i]?.injectJavaScript(`(function(){
+      if (location.hostname !== 'eticket.uzrailpass.uz') return;
+      [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
+      document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
+      location.href = '/uz/auth/login';
+    })(); true;`));
+  };
+  const saveCred = async m => {
+    const raw = await SecureStore.getItemAsync('eticket');
+    const other = raw ? JSON.parse(raw).u !== m.u : okSlots.current.some(Boolean);
+    await SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p }));
+    tries.current = []; lastLogin.current = 0;
+    if (other) { signOut(); setTimeout(() => login(), 3000); } else login();
+  };
+
   const onUi = e => {
     const m = parse(e);
     if (m.a === 'tglogin') openTg();
@@ -394,10 +648,11 @@ export default function App() {
     if (m.a === 'ticket') tgContact().then(tg => api('/ticket', { ...m, tg }))
       .then(r => toUi({ type: 'ticket', ok: r.ok, err: r.error })).catch(() => toUi({ type: 'ticket' }));
     if (m.a === 'site') show(m.slot || 0);
+    if (m.a === 'paycard') openPay(m.slot || 0);
     if (m.a === 'stoppay') { timers.current.forEach(clearTimeout); timers.current = []; }
     if (m.a === 'cred' || m.a === 'forget') SecureStore.deleteItemAsync('tguser');
-    if (m.a === 'cred') SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p })).then(() => { tries.current = []; lastLogin.current = 0; login(); });
-    if (m.a === 'forget') { okSlots.current = []; SecureStore.deleteItemAsync('eticket'); }
+    if (m.a === 'cred') saveCred(m);
+    if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
     if (m.a === 'relogin') { tries.current = []; lastLogin.current = 0; login(); }
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
@@ -409,7 +664,10 @@ export default function App() {
     if (m.a === 'apply') { cfgs.current[m.slot] = m; fails.current[m.slot] = 0; applyCfg(m); }
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
     if (m.a === 'sync') { queue.current = [...queue.current.filter(o => !m.pax.some(x => x.doc === o.doc)), ...m.pax]; if (!busy.current) startSync(); }
-    if (m.a === 'theme') setNight(!!m.night);
+    if (m.a === 'theme') setSkin(m);
+    if (m.a === 'ver') toUi({ type: 'ver', build: VER.build });
+    if (m.a === 'update') findUpdate().then(b => b ? setUpdate(b) : toUi({ type: 'update', msg: 'Sizda oxirgi versiya: 1.0.' + VER.build }))
+      .catch(e => toUi({ type: 'update', msg: 'Tekshirib bo‘lmadi: ' + e.message }));
     if (m.a === 'stations') { query.current = m.q; setLookup(true); runFind(); }
     if (m.a === 'stclose') { query.current = ''; setLookup(false); }
     if (m.a === 'save') saveToPhone(m.uri, m.name);
@@ -432,15 +690,43 @@ export default function App() {
   const tries = useRef([]);
   // Parol faqat shu telefonda, shifrlangan xotirada saqlanadi
   const lastLogin = useRef(0);
+  const loginTimer = useRef(null);
   const login = async (slot = 0) => {
     // Sessiya umumiy: bir vaqtda bitta urinish. 3 marta o‘tmasa 5 daqiqa kutadi
     if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
-    if (!raw) return;
+    if (!raw) {
+      // Telegram foydalanuvchisi: sessiya uzilsa Telegram oynasi o‘zi ochiladi (10 daqiqada ko‘pi bilan 1 marta)
+      if (await tgContact() && Date.now() - lastTg.current > 600000) {
+        lastTg.current = Date.now();
+        notify('Akkaunt uzildi. Telegram orqali qayta tasdiqlang');
+        openTg();
+      }
+      return;
+    }
     const { u, p } = JSON.parse(raw);
     lastLogin.current = Date.now();
     tries.current[0] = (tries.current[0] || 0) + 1;
-    webs.current[slot]?.injectJavaScript(`if (location.hostname === 'eticket.uzrailpass.uz' && window.__urxLogin) window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)}); true;`);
+    // Sahifa hali yuklanmagan bo‘lsa, kirish boshlanguncha har 2 soniyada qayta yuboriladi
+    clearInterval(loginTimer.current);
+    let k = 0;
+    const send = () => {
+      if (++k > 20) {
+        clearInterval(loginTimer.current); lastLogin.current = 0;
+        toUi({ type: 'auth', result: 'noform' });
+        return;
+      }
+      webs.current[slot]?.injectJavaScript(`(function(){
+        if (location.hostname !== 'eticket.uzrailpass.uz' || !window.__urxLogin) return;
+        var ready = document.querySelector('form.login__form, a.login-link') || location.pathname.indexOf('/auth') >= 0;
+        if (!ready && ${k} < 4) return;
+        if (!ready && ${k} === 4) { location.href = '/uz/auth/login'; return; }
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'loginstart' }));
+        window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
+      })(); true;`);
+    };
+    send();
+    loginTimer.current = setInterval(send, 2000);
   };
 
   // Bitta kuzatuv o‘z oralig‘ida kutmasdan tekshiradi; bir nechtasi 5 soniya farq bilan navbatlashadi
@@ -463,6 +749,14 @@ export default function App() {
   useEffect(() => {
     const t = setInterval(() => pumpRef.current(), 1000);
     return () => clearInterval(t);
+  }, []);
+
+  // Ilovaga qaytganda akkaunt uzilgan bo‘lsa, qayta kiriladi
+  const loginRef = useRef(login);
+  loginRef.current = login;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active' && !okSlots.current.some(Boolean)) loginRef.current(); });
+    return () => sub.remove();
   }, []);
 
   // PDF telefondagi tanlangan papkaga saqlanadi (papka bir marta so‘raladi)
@@ -525,7 +819,11 @@ export default function App() {
     if (m.type === 'syncauth') {
       if (++authTries.current > 2) return failSync('Saytda akkauntga kirib bo‘lmadi.');
       SecureStore.getItemAsync('eticket').then(raw => {
-        if (!raw) return failSync('Login va parol saqlanmagan. Profil bo‘limida telefon va parol bilan kiring.');
+        if (!raw) {
+          // Telegram sessiyasi boshqa oynada tirik bo‘lsa, shu sessiya bilan qayta urinamiz
+          if (okSlots.current.some(Boolean)) return setJob({ id: Date.now(), list: current.current });
+          return failSync('Akkaunt uzilgan. Profil bo‘limida qayta kiring, so‘ng yo‘lovchini yana qo‘shing.');
+        }
         const { u, p } = JSON.parse(raw);
         clearTimeout(waitAuth.current);
         waitAuth.current = setTimeout(() => failSync('Kirish 60 soniyada tugamadi. Internetni tekshiring.'), 60000);
@@ -546,7 +844,7 @@ export default function App() {
   const okSlots = useRef([]);
   const retry = useRef([]);
   // To‘lov sahifasi yangilanmaydi
-  const reloadSite = i => webs.current[i]?.injectJavaScript("if (!/pay/i.test(location.pathname)) location.reload(); true;");
+  const reloadSite = i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript("if (!/pay/i.test(location.pathname)) location.reload(); true;");
 
   const checks = useRef(0);
   // Fondagi bildirishnomada jonli holat
@@ -562,6 +860,7 @@ export default function App() {
       if (m.login) {
         const first = !okSlots.current.some(Boolean);
         okSlots.current[slot] = true; retry.current[slot] = false; tries.current[0] = 0;
+        commitTg();
         if (first) [0, 1, 2].forEach(i => i !== slot && !okSlots.current[i] && reloadSite(i));
       } else {
         // Sahifa endigina ochilgan bo‘lsa, sessiya tiklanishini kutamiz
@@ -573,6 +872,9 @@ export default function App() {
         login(slot);
       }
     }
+    if (m.type === 'paystep' && payData.current?.slot === slot) payStep(m.step);
+    if (m.type === 'pay') prices.current[slot] = m.info?.price;
+    if (m.type === 'loginstart') clearInterval(loginTimer.current);
     if (m.type === 'tguser') saveTg(m.user);
     if (m.type === 'auth') {
       toUi(m);
@@ -601,8 +903,8 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView edges={[]} style={{ flex: 1, backgroundColor: night ? '#0C1022' : '#F3F5FF' }}>
-        <StatusBar hidden barStyle={night ? 'light-content' : 'dark-content'} backgroundColor={night ? '#0C1022' : '#F3F5FF'} />
+      <SafeAreaView edges={[]} style={{ flex: 1, backgroundColor: skin.bg }}>
+        <StatusBar hidden barStyle={skin.night ? 'light-content' : 'dark-content'} backgroundColor={skin.bg} />
         <View style={{ flex: 1 }}>
           {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
@@ -621,6 +923,10 @@ export default function App() {
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, display: site ? 'none' : 'flex' }}>
             <WebView ref={app} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} overScrollMode="never" source={{ html: ui, baseUrl: 'https://app.local/' }} onMessage={onUi} domStorageEnabled />
           </View>
+          {pay && <PaySheet price={pay.price} stage={pay.stage} otpLen={otpLen} onSite={paySite} onClose={closePay}
+            onPay={c => { Object.assign(payData.current, c, { started: true, at: Date.now() }); stage('work'); }}
+            onOtp={otp => { Object.assign(payData.current, { otp, wait: '', at: Date.now() }); stage('work'); }} />}
+          {!!update && <UpdateScreen build={update} skin={skin} onClose={() => setUpdate(0)} />}
           {tgAuth && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 3, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
             <WebView source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
@@ -628,7 +934,7 @@ export default function App() {
               onNavigationStateChange={n => { if (n.url.includes('tgAuthResult=')) tgStep(n.url); }} />
           </View>}
         </View>
-        {site && <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, backgroundColor: '#1D4ED8' }}>
+        {site && <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, backgroundColor: skin.accent }}>
           <Pressable onPress={() => setSite(false)}><Text style={{ color: '#fff', fontWeight: '700' }}>← Ilovaga qaytish</Text></Pressable>
           <Pressable onPress={() => web.current?.reload()}><Text style={{ color: '#fff' }}>Yangilash</Text></Pressable>
         </View>}
