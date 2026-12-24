@@ -13,7 +13,7 @@ import code from './code';
 import ui from './uihtml';
 import VER from './ver';
 
-// GitHub Releases'dagi oxirgi versiyani tekshiradi, APK'ni yuklab oʻrnatish oynasini ochadi
+// GitHub Releases'dagi oxirgi versiyani tekshiradi, APK'ni yuklab o‘rnatish oynasini ochadi
 async function checkUpdate() {
   try {
     const base = `https://github.com/${VER.repo}/releases/latest/download/`;
@@ -26,23 +26,25 @@ async function checkUpdate() {
         await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data: await FS.getContentUriAsync(uri), flags: 1, type: 'application/vnd.android.package-archive' });
       } catch (e) { Alert.alert('Yangilanmadi', String(e.message || e)); }
     };
-    Alert.alert('Yangi versiya bor', 'Yuklab oʻrnatilsinmi? Yuklash biroz vaqt oladi.', [{ text: 'Keyinroq' }, { text: 'Yangilash', onPress: install }]);
-  } catch { /* internet yoʻq yoki hali release yoʻq */ }
+    Alert.alert('Yangi versiya bor', 'Yuklab o‘rnatilsinmi? Yuklash biroz vaqt oladi.', [{ text: 'Keyinroq' }, { text: 'Yangilash', onPress: install }]);
+  } catch { /* internet yo‘q yoki hali release yo‘q */ }
 }
 
 // Server manzilini yozing. Bot tokeni faqat serverda turadi.
-const SERVER = 'https://chipta.fifaakksavdo.workers.dev';
+const SERVER = 'https://chiptabron.fifaakksavdo.workers.dev';
 const VIB = { ring: [0,700,300,700], siren: [0,1200,200,1200,200,1200], fast: [0,250,100,250,100,250,100,250], melody: [0,200,100,200,100,600] };
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
-const notify = body => Notifications.scheduleNotificationAsync({ content: { title: 'Bilet', body }, trigger: null }).catch(() => {});
+Notifications.setNotificationChannelAsync('chipta', { name: 'Chipta xabarlari', importance: Notifications.AndroidImportance.MAX, lightColor: '#1668E8' }).catch(() => {});
+const heading = t => t.startsWith('Joy band') ? '🎉 Joy band qilindi!' : /daqiqa qoldi|vaqti tugadi/.test(t) ? '⏰ To‘lov vaqti' : /kirib bo‘lmadi|bajarilmadi/.test(t) ? '⚠️ Diqqat' : t.includes('PDF') ? '🎫 Chiptangiz tayyor' : '🚆 ChiptaBron';
+const notify = body => Notifications.scheduleNotificationAsync({ content: { title: heading(body), body, color: '#1668E8' }, trigger: { channelId: 'chipta' } }).catch(() => {});
 // Telegram orqali kirgan foydalanuvchi: admin bog'lanishi uchun xabarlarga qo'shiladi
 const tgContact = () => SecureStore.getItemAsync('tguser').catch(() => null);
 const report = async m => fetch(SERVER + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg: await tgContact() }) }).catch(() => {});
 const SITE = 'https://eticket.uzrailpass.uz/uz/home';
-// Sayt WebView'ni bloklamasligi uchun oddiy Chrome sifatida koʻrinadi
+// Sayt WebView'ni bloklamasligi uchun oddiy Chrome sifatida ko‘rinadi
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
 
-// Extension'dagi chrome.* funksiyalarining ilovadagi oʻrnini bosuvchi qism
+// Extension'dagi chrome.* funksiyalarining ilovadagi o‘rnini bosuvchi qism
 const INJECT = `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__urx) return;
 window.__urx = true;
@@ -70,9 +72,10 @@ var urxIn = function(){
   var all = Object.values(localStorage).concat(Object.values(sessionStorage), document.cookie).join(' ');
   var out = Array.prototype.some.call(document.querySelectorAll('a,button,li,span'), function(e){ return /^\\s*(chiqish|выйти|выход|log ?out)\\s*$/i.test(e.textContent) });
   var live = (all.match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g) || []).some(function(t){ try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return !x || x * 1000 > Date.now() } catch (e) { return true } });
-  return out || live;
+  var guest = document.querySelector('a.login-link, form.login__form') || location.pathname.indexOf('/auth') >= 0;
+  return out || live || (!guest && !!document.querySelector('a[href*="/cabinet"]'));
 };
-// Javobsiz qolgan soʻrov: sahifa yangilanadi. 401: eskirgan sessiya tozalanib, qayta kiriladi
+// Javobsiz qolgan so‘rov: sahifa yangilanadi. 401: eskirgan sessiya tozalanib, qayta kiriladi
 var pend = [];
 var once = function(k){ if (Date.now() - (+sessionStorage.getItem(k) || 0) < 60000) return false; sessionStorage.setItem(k, Date.now()); return true };
 var pathOf = function(u){ try { return new URL(u, location.href).pathname.toLowerCase() } catch (e) { return '' } };
@@ -130,7 +133,7 @@ var search = function(q){
   var option = function(v){ var a = all('.ng-option,[role=option],mat-option,li').filter(function(e){ return low(e.textContent).indexOf(low(v)) === 0 }); a.sort(function(x, y){ return x.textContent.length - y.textContent.length }); return a[0] };
   var d = q.date.split('-'), M = ['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
   var end = function(ok){ clearInterval(iv); sessionStorage.removeItem('urx_search'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search', ok: ok })) };
-  // Roʻyxatda koʻrinmagan bekat: saytning qidiruv maydoniga 3 ta harf yoziladi
+  // Ro‘yxatda ko‘rinmagan bekat: saytning qidiruv maydoniga 3 ta harf yoziladi
   var typed = -1;
   var iv = setInterval(function(){
     if (window.__logging || location.href.indexOf('/auth/') >= 0) { step = 0; n = 0; return }
@@ -162,13 +165,13 @@ var search = function(q){
     }
   }, 700);
 };
-// Sayt qayta kirishni soʻrasa, ilovaga xabar beradi
+// Sayt qayta kirishni so‘rasa, ilovaga xabar beradi
 setInterval(function(){
   if (window.__logging) return;
   var f = document.querySelector('form.login__form');
   if ((f && f.offsetWidth > 0) || location.href.indexOf('/auth/') >= 0) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' }));
 }, 3000);
-// Google ilova ichidagi oynadan (WebView) kirishga ruxsat bermaydi: tugma oʻrniga izoh
+// Google ilova ichidagi oynadan (WebView) kirishga ruxsat bermaydi: tugma o‘rniga izoh
 setInterval(function(){
   var g = document.querySelector('iframe[src*="accounts.google.com/gsi/button"]');
   var box = g && g.parentElement;
@@ -192,16 +195,14 @@ var pending = sessionStorage.getItem('urx_search');
 if (pending) search(JSON.parse(pending));
 var prev = '', again = 0;
 setInterval(function(){
-  var all = Object.values(localStorage).concat(Object.values(sessionStorage), document.cookie).join(' ');
-  var out = Array.prototype.some.call(document.querySelectorAll('a,button,li,span'), function(e){ return /^\\s*(chiqish|выйти|выход|log ?out)\\s*$/i.test(e.textContent) });
   var el = document.getElementById('ur_msg');
-  var live = (all.match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g) || []).some(function(t){ try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return !x || x * 1000 > Date.now() } catch (e) { return true } });
-  var s = JSON.stringify({ type: 'state', login: out || live, text: el ? el.textContent : '' });
-  if (s !== prev || (!out && !live && ++again % 15 === 0)) { prev = s; window.ReactNativeWebView.postMessage(s) }
+  var ok = urxIn();
+  var s = JSON.stringify({ type: 'state', login: ok, text: el ? el.textContent : '' });
+  if (s !== prev || (!ok && ++again % 15 === 0)) { prev = s; window.ReactNativeWebView.postMessage(s) }
 }, 2000);
 })(); true;`;
 
-// Bekat qidirish: yashirin oynada saytning oʻz roʻyxatidan 3 harf boʻyicha
+// Bekat qidirish: yashirin oynada saytning o‘z ro‘yxatidan 3 harf bo‘yicha
 const findScript = q => `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
 clearInterval(window.__find);
@@ -220,14 +221,24 @@ window.__find = setInterval(function(){
 }, 400);
 })(); true;`;
 
-// Yoʻlovchilarni saytning "Mening sayohatdagi hamrohlarim" boʻlimiga qoʻshadigan skript.
-// Formani toʻldirish funksiyalari content.js dan olinadi.
+// Yo‘lovchilarni saytning "Mening sayohatdagi hamrohlarim" bo‘limiga qo‘shadigan skript.
+// Formani to‘ldirish funksiyalari content.js dan olinadi.
 const PASSENGERS = 'https://eticket.uzrailpass.uz/uz/cabinet/passengers';
 const FILL = code.slice(code.indexOf('/*FILL*/'), code.indexOf('/*ENDFILL*/'));
 const SYNC = code.slice(code.indexOf('/*SYNC*/'), code.indexOf('/*ENDSYNC*/'));
+// Kirish funksiyasi fon sahifasining o‘zida ham ishlashi uchun INJECT ichidan olinadi
+const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan')) + INJECT.slice(INJECT.indexOf('window.__urxLogin ='), INJECT.indexOf('var search ='));
+// Sayt login so‘rayapti, demak eski token yaroqsiz: tozalab, qaytadan kiriladi
+const loginScript = (u, p) => `(function(){
+if (location.hostname !== 'eticket.uzrailpass.uz') return;
+[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
+${LOGIN}
+window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
+})(); true;`;
 const syncScript = list => `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__sync) return;
 window.__sync = true;
+var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.content = 'width=1100';
 var PASSENGERS_URL = ${JSON.stringify(PASSENGERS)};
 function visible(e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
 function norm(t) { return (t || '').toUpperCase().replace(/['\`\\u2018\\u2019\\u02BB\\u02BC]/g, '').replace(/\\s+/g, ' ').trim(); }
@@ -250,7 +261,7 @@ export default function App() {
   const [job, setJob] = useState(null);
   const jobErr = useRef('');
   const [tgAuth, setTgAuth] = useState(null);
-  // Hamrohlar navbati: yangi yoʻlovchi ishlayotgan jarayonni uzib qoʻymaydi
+  // Hamrohlar navbati: yangi yo‘lovchi ishlayotgan jarayonni uzib qo‘ymaydi
   const queue = useRef([]);
   const current = useRef([]);
   const busy = useRef(false);
@@ -277,6 +288,7 @@ export default function App() {
   const task = async () => {
     while (BackgroundService.isRunning()) {
       webs.current.forEach(w => w?.injectJavaScript("window.__tick && window.__tick({type:'tick'}); true;"));
+      pumpRef.current();
       await new Promise(ok => setTimeout(ok, 1000));
     }
   };
@@ -286,8 +298,8 @@ export default function App() {
       if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
       await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
       await BackgroundService.start(task, {
-        taskName: 'bilet', taskTitle: 'Bilet kuzatilmoqda', taskDesc: 'Ilovani yopib tashlamang',
-        taskIcon: { name: 'ic_launcher', type: 'mipmap' },
+        taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
+        taskIcon: { name: 'notification_icon', type: 'drawable' },
       });
       toUi({ type: 'bg', on: true });
       await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' });
@@ -298,8 +310,9 @@ export default function App() {
 
   // Sahifa 40 soniyada ochilmasa yoki xato bersa, qayta yuklanadi
   const loads = useRef([]);
+  const loadedAt = useRef([]);
   const loadStart = i => () => { clearTimeout(loads.current[i]); loads.current[i] = setTimeout(() => webs.current[i]?.reload(), 40000); };
-  const loadEnd = i => () => clearTimeout(loads.current[i]);
+  const loadEnd = i => () => { clearTimeout(loads.current[i]); loadedAt.current[i] = Date.now(); };
   const loadError = i => () => { clearTimeout(loads.current[i]); loads.current[i] = setTimeout(() => webs.current[i]?.reload(), 5000); };
 
   const cfgs = useRef([]);
@@ -321,7 +334,7 @@ export default function App() {
 
   const saveTg = u => {
     if (!u || !u.id) return;
-    const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yoʻq)`;
+    const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yo‘q)`;
     const photo = /^https:\/\/t\.me\/[^"'<>\s]+$/.test(u.photo_url || '') ? u.photo_url : '';
     SecureStore.setItemAsync('tguser', name).then(() => toUi({ type: 'tguser', name, photo })).catch(() => {});
   };
@@ -337,7 +350,7 @@ export default function App() {
 
   const api = (path, body) => fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
 
-  // Telegram orqali kirish: faqat Telegram oynasi koʻrinadi, sayt fonda qabul qiladi
+  // Telegram orqali kirish: faqat Telegram oynasi ko‘rinadi, sayt fonda qabul qiladi
   const openTg = async () => {
     const origin = 'https://eticket.uzrailpass.uz';
     const q = `origin=${encodeURIComponent(origin)}&return_to=${encodeURIComponent(origin + '/uz/auth/login')}&request_access=write`;
@@ -357,6 +370,8 @@ export default function App() {
       webs.current[0]?.injectJavaScript(`(function(){var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
     }
     setTgAuth(null);
+    okSlots.current = []; tries.current = []; lastLogin.current = Date.now();
+    setTimeout(() => [1, 2].forEach(reloadSite), 8000);
     return false;
   };
 
@@ -367,14 +382,14 @@ export default function App() {
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
-    }).catch(() => m.open && toUi({ type: 'bot', err: 'Server bilan aloqa yoʻq' }));
+    }).catch(() => m.open && toUi({ type: 'bot', err: 'Server bilan aloqa yo‘q' }));
     if (m.a === 'ticket') tgContact().then(tg => api('/ticket', { ...m, tg }))
       .then(r => toUi({ type: 'ticket', ok: r.ok, err: r.error })).catch(() => toUi({ type: 'ticket' }));
     if (m.a === 'site') show(m.slot || 0);
     if (m.a === 'stoppay') { timers.current.forEach(clearTimeout); timers.current = []; }
     if (m.a === 'cred' || m.a === 'forget') SecureStore.deleteItemAsync('tguser');
     if (m.a === 'cred') SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p })).then(() => { tries.current = []; lastLogin.current = 0; login(); });
-    if (m.a === 'forget') SecureStore.deleteItemAsync('eticket');
+    if (m.a === 'forget') { okSlots.current = []; SecureStore.deleteItemAsync('eticket'); }
     if (m.a === 'relogin') { tries.current = []; lastLogin.current = 0; login(); }
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
@@ -397,7 +412,7 @@ export default function App() {
       if (m.alert) buzz();
       if (m.text.startsWith('Joy band')) {
         timers.current.push(...[6, 9, 11, 12].map(min => setTimeout(() => {
-          const note = min < 12 ? `Toʻlov uchun taxminan ${12 - min} daqiqa qoldi!` : 'Toʻlov vaqti tugadi';
+          const note = min < 12 ? `To‘lov uchun taxminan ${12 - min} daqiqa qoldi!` : 'To‘lov vaqti tugadi';
           buzz(); notify(note); toUi({ type: 'remind', text: note });
         }, min * 60000)));
       }
@@ -409,7 +424,7 @@ export default function App() {
   // Parol faqat shu telefonda, shifrlangan xotirada saqlanadi
   const lastLogin = useRef(0);
   const login = async (slot = 0) => {
-    // Sessiya umumiy: bir vaqtda bitta urinish. 3 marta oʻtmasa 5 daqiqa kutadi
+    // Sessiya umumiy: bir vaqtda bitta urinish. 3 marta o‘tmasa 5 daqiqa kutadi
     if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
     if (!raw) return;
@@ -419,23 +434,29 @@ export default function App() {
     webs.current[slot]?.injectJavaScript(`if (location.hostname === 'eticket.uzrailpass.uz' && window.__urxLogin) window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)}); true;`);
   };
 
-  // Bitta kuzatuv oʻz oraligʻida kutmasdan tekshiradi; bir nechtasi 5 soniya farq bilan navbatlashadi
+  // Bitta kuzatuv o‘z oralig‘ida kutmasdan tekshiradi; bir nechtasi 5 soniya farq bilan navbatlashadi
   const active = useRef([]);
-  const turn = useRef(2);
+  const went = useRef([]);
+  const lastGo = useRef(0);
+  const pump = () => {
+    const on = [0, 1, 2].filter(i => active.current[i]);
+    if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); return; }
+    const now = Date.now();
+    if (!on.length || now - lastGo.current < 3000) return;
+    const due = on.filter(i => now - (went.current[i] || 0) >= (+cfgs.current[i]?.cfg?.ref || 10) * 1000)
+      .sort((x, y) => (went.current[x] || 0) - (went.current[y] || 0));
+    if (!due.length) return;
+    lastGo.current = went.current[due[0]] = now;
+    webs.current[due[0]]?.injectJavaScript('window.__urxSolo = false; window.__urxGo = Date.now(); true;');
+  };
+  const pumpRef = useRef(pump);
+  pumpRef.current = pump;
   useEffect(() => {
-    let sec = 0;
-    const t = setInterval(() => {
-      const on = [0, 1, 2].filter(i => active.current[i]);
-      if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); sec = 0; return; }
-      if (!on.length || sec++ % 5) return;
-      const i = [1, 2, 3].map(k => (turn.current + k) % 3).find(x => active.current[x]);
-      turn.current = i;
-      webs.current[i]?.injectJavaScript('window.__urxSolo = false; window.__urxGo = Date.now(); true;');
-    }, 1000);
+    const t = setInterval(() => pumpRef.current(), 1000);
     return () => clearInterval(t);
   }, []);
 
-  // PDF telefondagi tanlangan papkaga saqlanadi (papka bir marta soʻraladi)
+  // PDF telefondagi tanlangan papkaga saqlanadi (papka bir marta so‘raladi)
   const saveToPhone = async (uri, name) => {
     const saf = FS.StorageAccessFramework;
     try {
@@ -446,7 +467,7 @@ export default function App() {
       };
       const old = await SecureStore.getItemAsync('pdfdir');
       try {
-        if (!old) throw new Error('papka yoʻq');
+        if (!old) throw new Error('papka yo‘q');
         await write(old);
       } catch {
         const p = await saf.requestDirectoryPermissionsAsync();
@@ -461,7 +482,7 @@ export default function App() {
   const savePdf = async data => {
     const uri = FS.documentDirectory + 'chipta-' + Date.now() + '.pdf';
     await FS.writeAsStringAsync(uri, data, { encoding: FS.EncodingType.Base64 });
-    toUi({ type: 'pdf', uri }); notify('Chipta PDF Chiptalar boʻlimiga saqlandi');
+    toUi({ type: 'pdf', uri }); notify('Chipta PDF Chiptalar bo‘limiga saqlandi');
     report({ pdf: data });
   };
 
@@ -484,31 +505,65 @@ export default function App() {
     current.current.forEach(p => toUi({ type: 'sync', doc: p.doc, ok: false, msg }));
     queue.current.forEach(p => toUi({ type: 'sync', doc: p.doc, ok: false, msg }));
     current.current = []; queue.current = [];
-    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', msg);
+    Alert.alert('Hamrohlarim bo‘limiga qo‘shilmadi', msg);
     endSync();
   };
 
   const onSync = e => {
     const m = parse(e);
     if (m.type === 'sync') { toUi(m); current.current = current.current.filter(p => p.doc !== m.doc); if (!m.ok) jobErr.current = m.msg; }
-    // Kirilmagan: avval akkauntga kiriladi, keyin qolgan yoʻlovchilar davom etadi
+    // Kirilmagan: avval akkauntga kiriladi, keyin qolgan yo‘lovchilar davom etadi
     if (m.type === 'syncauth') {
-      if (++authTries.current > 2) return failSync('Saytda akkauntga kirib boʻlmadi.');
-      setJob(null); lastLogin.current = 0; login(0);
-      waitAuth.current = setTimeout(() => failSync('Akkauntga kirilmadi. Profil boʻlimida login va parolni tekshiring.'), 60000);
+      if (++authTries.current > 2) return failSync('Saytda akkauntga kirib bo‘lmadi.');
+      SecureStore.getItemAsync('eticket').then(raw => {
+        if (!raw) return failSync('Login va parol saqlanmagan. Profil bo‘limida telefon va parol bilan kiring.');
+        const { u, p } = JSON.parse(raw);
+        clearTimeout(waitAuth.current);
+        waitAuth.current = setTimeout(() => failSync('Kirish 60 soniyada tugamadi. Internetni tekshiring.'), 60000);
+        webs.current[3]?.injectJavaScript(loginScript(u, p));
+      });
+    }
+    // Fon sahifasidagi kirish natijasi
+    if (m.type === 'auth' && waitAuth.current) {
+      if (m.result !== 'ok') return failSync(m.result === 'fail' ? 'Sayt login yoki parolni qabul qilmadi.' : 'Saytda kirish oynasi ochilmadi.');
+      clearTimeout(waitAuth.current); waitAuth.current = null;
+      setJob({ id: Date.now(), list: current.current });
     }
     if (m.type !== 'syncdone') return;
     if (!jobErr.current) return endSync();
-    Alert.alert('Hamrohlarim boʻlimiga qoʻshilmadi', jobErr.current, [{ text: 'Yopish', onPress: endSync }]);
+    Alert.alert('Hamrohlarim bo‘limiga qo‘shilmadi', jobErr.current, [{ text: 'Yopish', onPress: endSync }]);
+  };
+
+  const okSlots = useRef([]);
+  const retry = useRef([]);
+  // To‘lov sahifasi yangilanmaydi
+  const reloadSite = i => webs.current[i]?.injectJavaScript("if (!/pay/i.test(location.pathname)) location.reload(); true;");
+
+  const checks = useRef(0);
+  // Fondagi bildirishnomada jonli holat
+  const bgStatus = () => {
+    if (!BackgroundService.isRunning()) return;
+    const n = active.current.filter(Boolean).length, t = new Date().toTimeString().slice(0, 5);
+    BackgroundService.updateNotification({ taskDesc: n ? `🔍 ${n} ta kuzatuv · ${checks.current} marta tekshirildi · ${t}` : '⏸ Faol kuzatuv yo‘q' }).catch(() => {});
   };
 
   const onSite = slot => e => {
     const m = { ...parse(e), slot };
-    if (m.type === 'state') {
-      if (m.login) tries.current[0] = 0;
-      else login(slot);
+    if (m.type === 'state' || m.type === 'needlogin') {
+      if (m.login) {
+        const first = !okSlots.current.some(Boolean);
+        okSlots.current[slot] = true; retry.current[slot] = false; tries.current[0] = 0;
+        if (first) [0, 1, 2].forEach(i => i !== slot && !okSlots.current[i] && reloadSite(i));
+      } else {
+        // Sahifa endigina ochilgan bo‘lsa, sessiya tiklanishini kutamiz
+        if (Date.now() - (loadedAt.current[slot] || 0) < 8000) return;
+        okSlots.current[slot] = false;
+        // Boshqa oynada akkaunt ulangan: bu oyna eskirgan, bir marta yangilanadi
+        if (okSlots.current.some(Boolean) && !retry.current[slot]) { retry.current[slot] = true; reloadSite(slot); return; }
+        okSlots.current = [];
+        login(slot);
+      }
     }
-    if (m.type === 'needlogin') login(slot);
     if (m.type === 'tguser') saveTg(m.user);
     if (m.type === 'auth') {
       toUi(m);
@@ -517,7 +572,7 @@ export default function App() {
         tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
-      } else if (tries.current[0] === 3) notify('Akkauntga kirib boʻlmadi. Parolni tekshiring yoki Telegram orqali kiring');
+      } else if (tries.current[0] === 3) notify('Akkauntga kirib bo‘lmadi. Parolni tekshiring yoki Telegram orqali kiring');
     }
     if (m.type === 'search') {
       if (m.ok) fails.current[slot] = 0;
@@ -527,6 +582,7 @@ export default function App() {
         else notify('Qidiruv bajarilmadi. Internet va akkauntni tekshiring');
       }
     }
+    if (m.type === 'check' && m.phase !== 'start') { checks.current++; bgStatus(); }
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
     else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check'].includes(m.type)) toUi(m);
