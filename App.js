@@ -88,8 +88,24 @@ const SITE = 'https://eticket.uzrailpass.uz/uz/home';
 // Sayt WebView'ni bloklamasligi uchun oddiy Chrome sifatida ko‘rinadi
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
 
+// Saytning cookie oynasidagi "Qabul qilaman" tugmasi o‘zi bosiladi (saytning barcha oynalarida)
+const COOKIE = `(function(){
+if (location.hostname !== 'eticket.uzrailpass.uz' || window.__urxCookie) return;
+window.__urxCookie = true;
+var yes = /^(qabul qilaman|қабул қиламан|принимаю|принять|согласен|i accept|accept|accept all)$/i;
+setInterval(function(){
+  Array.prototype.forEach.call(document.querySelectorAll('button, a, [role=button]'), function(b){
+    if (!yes.test(b.textContent.trim())) return;
+    // Faqat cookie haqidagi oyna ichidagi tugma bosiladi
+    for (var p = b.parentElement, i = 0; p && p !== document.body && i < 5; p = p.parentElement, i++)
+      if (/cookie|куки/i.test(p.textContent)) { b.click(); return; }
+  });
+}, 500);
+})();
+`;
+
 // Extension'dagi chrome.* funksiyalarining ilovadagi o‘rnini bosuvchi qism
-const INJECT = `(function(){
+const INJECT = COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__urx) return;
 window.__urx = true;
 sessionStorage.setItem('urx_open', '1');
@@ -274,7 +290,7 @@ setInterval(function(){
 })(); true;`;
 
 // Bekat qidirish: yashirin oynada saytning o‘z ro‘yxatidan 3 harf bo‘yicha
-const findScript = q => `(function(){
+const findScript = q => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
 clearInterval(window.__find);
 var q = ${JSON.stringify(q)}, n = 0, t = 0, opened = false;
@@ -307,7 +323,7 @@ sessionStorage.setItem('urx_clean', '1');
 document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
 })(); true;`;
 // Foydalanuvchi o‘zi kiradi; kirish amalga oshgani kuzatiladi
-const MANUAL = `(function(){
+const MANUAL = COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__manual) return;
 window.__manual = true;
 // Sayt telefon ekraniga moslab ko‘rsatiladi
@@ -337,7 +353,7 @@ if (location.hostname !== 'eticket.uzrailpass.uz') return;
 ${LOGIN}
 window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
 })(); true;`;
-const syncScript = list => `(function(){
+const syncScript = list => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__sync) return;
 window.__sync = true;
 var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.content = 'width=1100';
@@ -554,7 +570,11 @@ export default function App() {
   const manualWeb = useRef(null);
   const typed = useRef(null);
   const badCred = useRef(false);
-  const [job, setJob] = useState(null);
+  // Hamrohlar alohida oynada emas, 3 ta oynadan birida qo‘shiladi
+  const syncSlot = useRef(null);
+  const resume = useRef(false);
+  const held = useRef([]);
+  const stall = useRef(null);
   const jobErr = useRef('');
   const [tgAuth, setTgAuth] = useState(null);
   // Hamrohlar navbati: yangi yo‘lovchi ishlayotgan jarayonni uzib qo‘ymaydi
@@ -609,7 +629,10 @@ export default function App() {
   const loads = useRef([]);
   const loadedAt = useRef([]);
   const loadStart = i => () => { clearTimeout(loads.current[i]); loads.current[i] = setTimeout(() => webs.current[i]?.reload(), 40000); };
-  const loadEnd = i => () => { clearTimeout(loads.current[i]); loadedAt.current[i] = Date.now(); };
+  const loadEnd = i => () => {
+    clearTimeout(loads.current[i]); loadedAt.current[i] = Date.now();
+    if (i === syncSlot.current && current.current.length) webs.current[i]?.injectJavaScript(syncScript(current.current));
+  };
   const loadError = i => () => { clearTimeout(loads.current[i]); loads.current[i] = setTimeout(() => webs.current[i]?.reload(), 5000); };
 
   const cfgs = useRef([]);
@@ -757,8 +780,12 @@ export default function App() {
     if (m.a === 'report') report(m.data || m);
     if (m.a === 'redeem') api('/redeem', { code: m.code, dev: m.dev }).then(r => toUi({ type: 'redeem', code: r.code, error: r.error })).catch(() => toUi({ type: 'redeem' }));
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
-    if (m.a === 'apply') active.current[m.slot] = !!m.cfg.on;
-    if (m.a === 'apply') { cfgs.current[m.slot] = m; fails.current[m.slot] = 0; applyCfg(m); }
+    if (m.a === 'apply') {
+      cfgs.current[m.slot] = m; fails.current[m.slot] = 0; held.current[m.slot] = 0;
+      // Oynada hamroh qo‘shilayotgan bo‘lsa, kuzatuv u tugagach boshlanadi
+      if (m.slot === syncSlot.current) resume.current = !!m.cfg.on;
+      else { active.current[m.slot] = !!m.cfg.on; applyCfg(m); }
+    }
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
     if (m.a === 'sync') { queue.current = [...queue.current.filter(o => !m.pax.some(x => x.doc === o.doc)), ...m.pax]; if (!busy.current) startSync(); }
     if (m.a === 'theme') setSkin(m);
@@ -790,7 +817,7 @@ export default function App() {
   const loginTimer = useRef(null);
   const login = async (slot = 0) => {
     // Qo‘lda kirish ochiq yoki sayt parolni rad etgan bo‘lsa, avtomatik urinilmaydi
-    if (manualRef.current || badCred.current) return;
+    if (manualRef.current || badCred.current || slot === syncSlot.current) return;
     // Sessiya umumiy: bir vaqtda bitta urinish. 3 marta o‘tmasa 5 daqiqa kutadi
     if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
@@ -888,18 +915,46 @@ export default function App() {
     report({ pdf: data });
   };
 
+  // To‘lov kutayotgan oyna olinmaydi. Avval: kirilgan va bo‘sh oyna
+  const pickSlot = () => {
+    const free = [0, 1, 2].filter(i => payData.current?.slot !== i && Date.now() - (held.current[i] || 0) > 720000);
+    const ok = i => okSlots.current[i], idle = i => !active.current[i];
+    return free.find(i => ok(i) && idle(i)) ?? free.find(ok) ?? free.find(idle) ?? free[0];
+  };
+  const openPassengers = () => webs.current[syncSlot.current]?.injectJavaScript(`(function(){
+    if (location.hostname !== 'eticket.uzrailpass.uz') return;
+    sessionStorage.setItem('urx_on', 'false');
+    Object.keys(sessionStorage).forEach(function(k){ if (k === 'urx_search' || k === 'urx_reauth' || k.indexOf('urx_try_') === 0) sessionStorage.removeItem(k) });
+    location.href = ${JSON.stringify(PASSENGERS)};
+  })(); true;`);
+
+  // 2 daqiqa javob bo‘lmasa to‘xtatiladi, oyna band bo‘lib qolmaydi
+  const watchStall = () => { clearTimeout(stall.current); stall.current = setTimeout(() => failSync('Hamrohlar sahifasi javob bermadi. Internetni tekshirib, qayta urinib ko‘ring.'), 120000); };
   const startSync = () => {
     if (!queue.current.length) return;
     busy.current = true; jobErr.current = ''; authTries.current = 0;
     current.current = queue.current.splice(0);
-    setJob({ id: Date.now(), list: current.current });
+    if (syncSlot.current === null) {
+      const slot = pickSlot();
+      if (slot === undefined) return failSync('Uchala oyna ham to‘lov kutmoqda. To‘lovdan keyin qayta urinib ko‘ring.');
+      syncSlot.current = slot;
+      resume.current = !!active.current[slot];
+      active.current[slot] = false;
+      clearInterval(loginTimer.current);
+    }
+    watchStall();
+    openPassengers();
   };
 
   const endSync = () => {
-    busy.current = false;
+    busy.current = false; clearTimeout(stall.current);
     if (queue.current.length) return startSync();
-    setJob(null);
-    if (shown.current === 3) { shown.current = 0; setView(0); setSite(false); }
+    const slot = syncSlot.current;
+    syncSlot.current = null;
+    if (slot === null) return;
+    // Oyna o‘z ishiga qaytadi
+    if (resume.current && cfgs.current[slot]) { active.current[slot] = true; applyCfg(cfgs.current[slot]); }
+    else webs.current[slot]?.injectJavaScript("location.href = '/uz/home'; true;");
   };
 
   const failSync = msg => {
@@ -913,29 +968,28 @@ export default function App() {
 
   const onSync = e => {
     const m = parse(e);
-    if (m.type === 'sync') { toUi(m); current.current = current.current.filter(p => p.doc !== m.doc); if (!m.ok) jobErr.current = m.msg; }
+    if (m.type === 'sync') { watchStall(); toUi(m); current.current = current.current.filter(p => p.doc !== m.doc); if (!m.ok) jobErr.current = m.msg; }
     // Kirilmagan: avval akkauntga kiriladi, keyin qolgan yo‘lovchilar davom etadi
     if (m.type === 'syncauth') {
       if (++authTries.current > 2) return failSync('Saytda akkauntga kirib bo‘lmadi.');
       SecureStore.getItemAsync('eticket').then(raw => {
         if (!raw) {
-          // Telegram sessiyasi boshqa oynada tirik bo‘lsa, shu sessiya bilan qayta urinamiz
-          if (okSlots.current.some(Boolean)) return setJob({ id: Date.now(), list: current.current });
           return failSync('Akkaunt uzilgan. Profil bo‘limida qayta kiring, so‘ng yo‘lovchini yana qo‘shing.');
         }
         const { u, p } = JSON.parse(raw);
         clearTimeout(waitAuth.current);
         waitAuth.current = setTimeout(() => failSync('Kirish 60 soniyada tugamadi. Internetni tekshiring.'), 60000);
-        webs.current[3]?.injectJavaScript(loginScript(u, p));
+        webs.current[syncSlot.current]?.injectJavaScript(loginScript(u, p));
       });
     }
     // Fon sahifasidagi kirish natijasi
     if (m.type === 'auth' && waitAuth.current) {
       if (m.result !== 'ok') return failSync(m.result === 'fail' ? 'Sayt login yoki parolni qabul qilmadi.' : 'Saytda kirish oynasi ochilmadi.');
       clearTimeout(waitAuth.current); waitAuth.current = null;
-      setJob({ id: Date.now(), list: current.current });
+      openPassengers();
     }
     if (m.type !== 'syncdone') return;
+    clearTimeout(stall.current);
     if (!jobErr.current) return endSync();
     Alert.alert('Hamrohlarim bo‘limiga qo‘shilmadi', jobErr.current, [{ text: 'Yopish', onPress: endSync }]);
   };
@@ -955,6 +1009,10 @@ export default function App() {
 
   const onSite = slot => e => {
     const m = { ...parse(e), slot };
+    if (slot === syncSlot.current) {
+      if (['sync', 'syncauth', 'syncdone'].includes(m.type) || (m.type === 'auth' && waitAuth.current)) return onSync(e);
+      if (['state', 'needlogin', 'search', 'auth'].includes(m.type)) return;
+    }
     if (m.type === 'state' || m.type === 'needlogin') {
       if (m.login) {
         const first = !okSlots.current.some(Boolean);
@@ -983,7 +1041,6 @@ export default function App() {
       // Saqlangan parol o‘tmadi: qayta urinmasdan, qo‘lda kirish oynasi ochiladi
       if (m.result === 'fail') { badCred.current = true; clearInterval(loginTimer.current); if (!waitAuth.current) openManual(); }
       if (m.result === 'ok') {
-        if (waitAuth.current) { clearTimeout(waitAuth.current); waitAuth.current = null; setJob({ id: Date.now(), list: current.current }); }
         tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
@@ -1001,8 +1058,8 @@ export default function App() {
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
     else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check'].includes(m.type)) toUi(m.type === 'state' ? { ...m, login: m.login || okSlots.current.some(Boolean) } : m);
-    if (m.type === 'pay') { active.current[slot] = false; setSite(false); }
-    if (m.type === 'paycancel') setSite(false);
+    if (m.type === 'pay') { held.current[slot] = Date.now(); active.current[slot] = false; setSite(false); }
+    if (m.type === 'paycancel') { held.current[slot] = 0; setSite(false); }
   };
 
   return (
@@ -1017,12 +1074,8 @@ export default function App() {
           </View>)}
           {lookup && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>
             <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit
-              injectedJavaScript="var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100';true;" onLoadEnd={runFind}
+              injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100';true;"} onLoadEnd={runFind}
               onMessage={e => { const m = parse(e); if (m.type === 'stations') toUi(m); }} />
-          </View>}
-          {job && <View key={job.id} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === 3 ? 1 : 0 }}>
-            <WebView ref={w => { webs.current[3] = w; }} source={{ uri: PASSENGERS }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled domStorageEnabled sharedCookiesEnabled scalesPageToFit
-              injectedJavaScript={syncScript(job.list)} onMessage={onSync} />
           </View>}
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, display: site ? 'none' : 'flex' }}>
             <WebView ref={app} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} overScrollMode="never" source={{ html: ui, baseUrl: 'https://app.local/' }} onMessage={onUi} domStorageEnabled />
