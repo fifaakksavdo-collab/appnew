@@ -22,6 +22,7 @@ jobs:
           npx --yes create-expo-app@latest app --template blank
           cp App.js app/App.js
           mkdir -p app/assets && cp assets/icon.png assets/adaptive-icon.png assets/splash-icon.png assets/notification-icon.png app/assets/
+          cp assets/yumshoq.wav assets/musiqali.wav app/assets/
           node -e "const fs=require('fs');fs.writeFileSync('app/code.js','export default '+JSON.stringify(fs.readFileSync('content.js','utf8')))"
           node -e "const fs=require('fs');fs.writeFileSync('app/uihtml.js','export default '+JSON.stringify(fs.readFileSync('ui.html','utf8')))"
           node -e "const e=process.env;require('fs').writeFileSync('app/ver.js','export default '+JSON.stringify({build:+e.GITHUB_RUN_NUMBER,repo:e.GITHUB_REPOSITORY}))"
@@ -49,7 +50,7 @@ jobs:
           delete e.splash;
           e.plugins = (e.plugins || []).filter(p => [].concat(p)[0] !== 'expo-splash-screen');
           e.plugins = e.plugins.filter(p => [].concat(p)[0] !== 'expo-notifications');
-          e.plugins.push(['expo-notifications', { icon: './assets/notification-icon.png', color: '#1668E8' }]);
+          e.plugins.push(['expo-notifications', { icon: './assets/notification-icon.png', color: '#1668E8', sounds: ['./assets/yumshoq.wav', './assets/musiqali.wav'] }]);
           e.plugins.push(['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 288, resizeMode: 'contain', backgroundColor: bg }]);
           fs.writeFileSync('app.json', JSON.stringify(f));
           EOF
