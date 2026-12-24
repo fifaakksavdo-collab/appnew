@@ -205,33 +205,36 @@ window.__urxLogin = function(u, p){
   }, 700);
 };
 var search = function(q){
+  if (window.__searching) return; window.__searching = true;
   var step = 0, n = 0, t = 0;
   var all = function(s){ return Array.from(document.querySelectorAll(s)).filter(function(e){ return e.offsetWidth > 0 && !e.closest('#urx') }) };
   var low = function(s){ return String(s || '').toLowerCase().replace(/['ʻʼ‘’]/g, '').trim() };
   var set = function(el, v){ el.focus(); el.click(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); ['input','change'].forEach(function(x){ el.dispatchEvent(new Event(x, { bubbles: true })) }) };
   var field = function(words, i){ var a = all('input'); return a.filter(function(e){ var k = low(e.placeholder + ' ' + e.getAttribute('formcontrolname') + ' ' + ((e.closest('label,.form-group,mat-form-field') || {}).textContent || '')); return words.some(function(w){ return k.indexOf(w) >= 0 }) })[0] || a[i] };
+  var station = function(name){ var a = all('.station-list__item'), x = a.filter(function(e){ return low(e.textContent) === name })[0]; return x || a.filter(function(e){ return low(e.textContent).indexOf(name) === 0 }).sort(function(p, r){ return p.textContent.length - r.textContent.length })[0] };
   var option = function(v){ var a = all('.ng-option,[role=option],mat-option,li').filter(function(e){ return low(e.textContent).indexOf(low(v)) === 0 }); a.sort(function(x, y){ return x.textContent.length - y.textContent.length }); return a[0] };
   var d = q.date.split('-'), M = ['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
-  var end = function(ok){ clearInterval(iv); sessionStorage.removeItem('urx_search'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search', ok: ok })) };
+  var end = function(ok){ clearInterval(iv); window.__searching = false; sessionStorage.removeItem('urx_search'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'search', ok: ok })) };
   // Ro‘yxatda ko‘rinmagan bekat: saytning qidiruv maydoniga 3 ta harf yoziladi
   var typed = -1;
   var iv = setInterval(function(){
     if (window.__logging || location.href.indexOf('/auth/') >= 0) { step = 0; n = 0; return }
     if (location.href.indexOf('trains-page') >= 0) return end(true);
-    if (++n > 60) return end(false);
+    if (++n > 300) return end(false);
     var st = all('button.search-field--station'), val = function(el){ return low(((el || {}).querySelector ? el.querySelector('.search-field__value') : {textContent:''}).textContent) };
+    if (step === 2 && all('.station-list__item').length && n - t < 12) return;
     if (step === 0 || step === 2) { var k = step / 2; if (st[k]) { if (val(st[k]).indexOf(low(k ? q.to : q.from)) === 0) step += 2; else { st[k].click(); step++; t = n } } }
     else if (step === 1 || step === 3) {
       var name = low(step === 1 ? q.from : q.to);
-      var o = all('.station-list__item').filter(function(e){ return low(e.textContent) === name })[0];
+      var o = n - t >= 1 && (typed === step || n - t > 3 ? station(name) : all('.station-list__item').filter(function(e){ return low(e.textContent) === name })[0]);
       if (o) { o.click(); step++; t = n }
-      else if (typed !== step && n - t > 2) { var box = all('input').filter(function(e){ return e.type !== 'hidden' && e.type !== 'date' }).pop(); if (box) set(box, (step === 1 ? q.from : q.to).slice(0, 3)); typed = step }
-      else if (n - t > 8) { step--; typed = -1 }
+      else if (typed !== step && n - t > 4) { var box = all('input').filter(function(e){ return e.type !== 'hidden' && e.type !== 'date' }).pop(); if (box) set(box, (step === 1 ? q.from : q.to).slice(0, 3)); typed = step }
+      else if (n - t > 35) { step--; typed = -1 }
     }
     else if (step === 4) { var db = all('button.search-field--date')[0]; if (db) { db.click(); step = 5; t = n } }
     else if (step === 5) {
       var cal = all('ngb-datepicker')[0];
-      if (!cal) { if (n - t > 8) end(false); return }
+      if (!cal) { if (n - t > 25) { step = 4 } return }
       var label = ', ' + (+d[2]) + '-' + M[+d[1] - 1] + ', ' + d[0];
       var day = Array.from(cal.querySelectorAll('.ngb-dp-day')).filter(function(e){ return low(e.getAttribute('aria-label')).slice(-label.length) === label && !e.classList.contains('hidden') })[0];
       if (day) { if (day.classList.contains('disabled')) return end(false); (day.firstElementChild || day).click(); step = 6; t = n }
@@ -240,10 +243,11 @@ var search = function(q){
     else if (step === 6 && n - t > 1) {
       var ok = val(st[0]).indexOf(low(q.from)) === 0 && val(st[1]).indexOf(low(q.to)) === 0 && val(all('button.search-field--date')[0]);
       var b = all('button.search-submit')[0];
-      if (!ok || !b) return end(false);
+      if (!b) return;
+      if (!ok) { step = 0; return }
       b.click(); step = 7;
     }
-  }, 700);
+  }, 150);
 };
 // Sayt qayta kirishni so‘rasa, ilovaga xabar beradi
 setInterval(function(){
@@ -285,6 +289,15 @@ setInterval(function(){
 }, 2500);
 var pending = sessionStorage.getItem('urx_search');
 if (pending) search(JSON.parse(pending));
+// Kuzatuv yoqilgan, lekin poyezdlar ro‘yxatida emas: yo‘nalish qayta kiritiladi
+var idle = 0;
+setInterval(function(){
+  var path = location.pathname.toLowerCase(), q = sessionStorage.getItem('urx_q');
+  if (!q || q === 'null' || sessionStorage.getItem('urx_on') !== 'true' || sessionStorage.getItem('urx_paying') === '1' || window.__searching || window.__logging || window.__urxBusy || /trains-page|cars-page|auth|cabinet|pay|order/.test(path)) { idle = 0; return }
+  if (++idle < 3) return;
+  idle = 0; sessionStorage.setItem('urx_search', q);
+  if (path.indexOf('home') >= 0) search(JSON.parse(q)); else location.href = '/uz/home';
+}, 2000);
 var prev = '', again = 0;
 setInterval(function(){
   var el = document.getElementById('ur_msg');
@@ -661,10 +674,12 @@ export default function App() {
     try {
       if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
       await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
-      await BackgroundService.start(task, {
-        taskName: 'bilet', progressBar: { max: 100, value: 0, indeterminate: true }, taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
-        taskIcon: { name: 'notification_icon', type: 'drawable' },
-      });
+      const options = {
+        taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
+        taskIcon: { name: 'spin_icon', type: 'drawable' },
+      };
+      // spin_icon APK yig‘ishda yaratiladi; topilmasa oddiy ikonka bilan ishga tushadi
+      await BackgroundService.start(task, options).catch(() => BackgroundService.start(task, { ...options, taskIcon: { name: 'notification_icon', type: 'drawable' } }));
       toUi({ type: 'bg', on: true });
       await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' });
     } catch (e) { Alert.alert('Fon rejimi', String(e.message || e)); }
@@ -692,6 +707,7 @@ export default function App() {
       sessionStorage.setItem('urxs_pins', JSON.stringify(${JSON.stringify(m.pins || '')}));
       sessionStorage.setItem('urx_open', '1');
       sessionStorage.removeItem('urx_lastRef');
+      sessionStorage.setItem('urx_q', JSON.stringify(${JSON.stringify(m.q || null)}));
       var url = ${JSON.stringify(m.url || '')};
       if (url) location.href = url;
       else if (c.on) { sessionStorage.setItem('urx_search', JSON.stringify(${JSON.stringify(m.q || null)})); location.href = '/uz/home'; }
@@ -932,6 +948,17 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
+  // Kuzatuv buyrug‘i sahifa yuklanmasdan yuborilib yo‘qolgan bo‘lsa, qayta yuboriladi
+  useEffect(() => {
+    const t = setInterval(() => [0, 1, 2].forEach(i => {
+      if (!active.current[i] || i === syncSlot.current || payData.current?.slot === i) return;
+      webs.current[i]?.injectJavaScript(`(function(){
+        if (window.__urx && sessionStorage.getItem('urx_on') !== 'true' && sessionStorage.getItem('urx_paying') !== '1') window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'lost' }));
+      })(); true;`);
+    }), 10000);
+    return () => clearInterval(t);
+  }, []);
+
   // Akkaunt uzilgan bo‘lsa, ilova o‘zi qayta kirishga urinaveradi
   useEffect(() => {
     const t = setInterval(() => {
@@ -1064,17 +1091,17 @@ export default function App() {
   const reloadSite = i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript("if (!/pay/i.test(location.pathname)) location.reload(); true;");
 
   const checks = useRef(0);
-  // Fondagi bildirishnomada jonli holat
-  const spin = useRef(0);
+  // Fondagi bildirishnomada jonli holat: kuzatuv faol bo‘lsa ikonka aylanadi
   const bgStatus = () => {
     if (!BackgroundService.isRunning()) return;
     const n = active.current.filter(Boolean).length, t = new Date().toTimeString().slice(0, 5);
-    const icon = ['◐', '◓', '◑', '◒'][spin.current++ % 4];
-    BackgroundService.updateNotification({
-      taskTitle: n ? `${icon} ${n} ta kuzatuv faol` : '⏸ Faol kuzatuv yo‘q',
+    const update = name => BackgroundService.updateNotification({
+      taskTitle: n ? `${n} ta kuzatuv faol` : '⏸ Faol kuzatuv yo‘q',
       taskDesc: `🔍 ${checks.current} marta tekshirildi · ${t}`,
-      progressBar: { max: 100, value: 0, indeterminate: n > 0 },
-    }).catch(() => {});
+      taskIcon: { name, type: 'drawable' },
+      progressBar: undefined,
+    });
+    update(n ? 'spin_icon' : 'notification_icon').catch(() => update('notification_icon').catch(() => {}));
   };
 
   const onSite = slot => e => {
@@ -1120,11 +1147,12 @@ export default function App() {
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
       }
     }
+    if (m.type === 'lost') { if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]); return; }
     if (m.type === 'search') {
       if (m.ok) fails.current[slot] = 0;
       else {
         fails.current[slot] = (fails.current[slot] || 0) + 1;
-        if (fails.current[slot] < 4) setTimeout(() => active.current[slot] && applyCfg(cfgs.current[slot]), 15000);
+        if (fails.current[slot] < 4) setTimeout(() => active.current[slot] && applyCfg(cfgs.current[slot]), 3000);
         else notify('Qidiruv bajarilmadi. Internet va akkauntni tekshiring');
       }
     }

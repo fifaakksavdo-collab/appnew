@@ -693,7 +693,10 @@ function GM_setValue(k, v) {
     var kept = (st.kept || []).length;
     st.done = kept + sel.length;
     if (st.lastSeat) {
-      if (!sel.some(function (x) { return x.id === st.lastSeat; })) { st.badSeats.push(st.lastSeat); delete st.mine[st.lastSeat]; }
+      // Sekin telefonda belgi kech chiqadi: bo‘sh joyni darhol yaroqsiz demaymiz
+      var seen = sel.some(function (x) { return x.id === st.lastSeat; });
+      if (!seen && Date.now() - (st.seatTry || 0) < 900) return false;
+      if (!seen) { st.badSeats.push(st.lastSeat); delete st.mine[st.lastSeat]; }
       st.lastSeat = null;
     }
     if (kept + sel.length >= cfg.n) return true;
@@ -708,13 +711,14 @@ function GM_setValue(k, v) {
     var colored = free.filter(function (x) { return blueFree ? isBlue(x) : !isGrey(x); });
     // Rang bo‘yicha joy yetmasa, qolganlari ham bosib tekshiriladi (band joy tanlanmaydi)
     if (colored.length + sel.length + kept >= cfg.n || (st.splitNow && colored.length)) free = colored;
-    else free = all.filter(function (x) { return st.badSeats.indexOf(x.id) < 0 && sel.indexOf(x) < 0; });
+    else free = all.filter(function (x) { return !has(x, BUSY) && st.badSeats.indexOf(x.id) < 0 && sel.indexOf(x) < 0; });
     if (free.length && (st.splitNow || free.length + sel.length + kept >= cfg.n)) {
       var p = pickSeat(free, sel, all);
       st.mine[p.id] = look(p);
       st.lastSeat = p.id;
+      st.seatTry = Date.now();
       seq(p.t, 0, 0);
-      st.waitUntil = Date.now() + 250;
+      st.waitUntil = Date.now() + 80;
       say(p.id + '-joy tanlanmoqda (' + sel.length + '/' + cfg.n + ')');
       return false;
     }
@@ -1342,6 +1346,7 @@ function syncRun(list) {
     if (!panel.isConnected) document.documentElement.appendChild(panel);
     if (!document.body) return;
     if (onTrains && st.pay) st.pay = false;
+    window.__urxBusy = !!(st.booked || st.pay);
     updateUI();
     if (location.href !== st.lastHref) { st.lastHref = location.href; resetRun(); }
     if (cfg.on && (onCars || onTrains || st.booked)) keepAwake();
