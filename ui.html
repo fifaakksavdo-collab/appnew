@@ -434,8 +434,8 @@ return `<div class="wc ${on?'':'off'}" data-id="${w.id}" onclick="info(event,${w
 ${w.berth||w.split?`<div class="k-x">${w.berth?(w.berth=='low'?'Pastki o‘rin':'Tepa o‘rin'):''} ${w.split?'Turli vagon':''}</div>`:''}
 <div class="k-cd"><small>${on?'Keyingi tekshiruv':'To‘xtatilgan'}</small><div><b class="left">${ringText(w)}</b> soniya</div></div>
 <div class="k-st">Tekshiruv ${w.total||0} · Yaxshi ${w.okN||0} · Xatolik ${w.errN||0}</div>
-${locked()?`<button class="lk" onclick="lockInfo()">${SI.lock} Avto-bron qulflangan</button>`:''}<div class="wc-foot">${on?`<small class="el">Yoqilganiga ${elapsed(w.since)}</small>`:'<small></small>'}<button class="x" onclick="editW(${i})">Sozlash</button><button class="x" onclick="drop(${i})">O‘chirish</button></div></div>`}
-setInterval(()=>document.querySelectorAll('.wc[data-id]').forEach(c=>{const w=S.watches.find(x=>x.id==c.dataset.id);if(!w||!w.active)return;const e=c.querySelector('.el'),x=left_(w);if(e)e.textContent='Yoqilganiga '+elapsed(w.since);c.querySelector('.left').textContent=ringText(w)}),500);
+${locked()?`<button class="lk" onclick="lockInfo()">${SI.lock} Avto-bron qulflangan</button>`:''}<div class="wc-foot">${on?`<small class="el">${hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since)}</small>`:'<small></small>'}<button class="x" onclick="editW(${i})">Sozlash</button><button class="x" onclick="drop(${i})">O‘chirish</button></div></div>`}
+setInterval(()=>document.querySelectorAll('.wc[data-id]').forEach(c=>{const w=S.watches.find(x=>x.id==c.dataset.id);if(!w||!w.active)return;const e=c.querySelector('.el'),x=left_(w);if(e)e.textContent=hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since);c.querySelector('.left').textContent=ringText(w)}),500);
 function paxFields(i){const p={},d=String(p.birth||'--').split('-');
 return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}<small>Tug‘ilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${inp('doc'+i,'Pasport seriya va raqami (AA1234567)',p.doc||'')}<small>Hujjat berilgan viloyat</small><select id="reg${i}" style="width:100%;min-height:48px;border-radius:14px;margin:4px 0 10px;padding:0 10px"><option value="">Viloyatni tanlang</option>${['Toshkent shahri', 'Toshkent viloyati', 'Andijon', 'Buxoro', 'Farg‘ona', 'Jizzax', 'Xorazm', 'Namangan', 'Navoiy', 'Qashqadaryo', 'Qoraqalpog‘iston', 'Samarqand', 'Sirdaryo', 'Surxondaryo'].map(r=>`<option ${p.reg==r?'selected':''}>${r}</option>`).join('')}</select><input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>`}
 const flying=new Set();
@@ -584,7 +584,7 @@ ${btn('+ Yo‘lovchi qo‘shish','addPax()','add')}
 ${freeSeats()<1?`${lockRow('Avto-bron',`Limit tugadi (${plan().n}). Ochish uchun tarif oling`,'book','bksw')}
 ${lockRow('Topilsa o‘zi kirsin','Avto-bron bilan birga ochiladi','auto','autosw')}`:`<div class="card row"><div><b>Avto-bron</b><small>Joy topilsa o‘zi band qiladi · ${freeSeats()} joy mavjud (${plan().n})</small></div><input type="hidden" id="book" value="1"><button id="bksw" class="sw y" role="switch" aria-checked="true" onclick="flip(this,'book')"></button></div>
 <div class="card row"><div><b>Topilsa o‘zi kirsin</b><small>Poyezd chiqsa, ochib kiradi</small></div><input type="hidden" id="auto" value="1">${sw(1,"flip(this,'auto')")}</div>`}
-<details class="card"><summary>Qo‘shimcha sozlamalar</summary>${inp('max','Eng yuqori narx, so‘m','','number')}<small>Tekshirish oralig‘i</small>${chips('ref',[[10,'10 s'],[15,'15 s'],[20,'20 s'],[30,'30 s']],4)}<small>Bir nechta kuzatuv kamida 5 soniya oraliq bilan navbatma-navbat tekshiriladi.</small></details>
+<details class="card"><summary>Qo‘shimcha sozlamalar</summary>${inp('max','Eng yuqori narx, so‘m','','number')}<small>Tekshirish oralig‘i</small>${chips('ref',[[5,'5 s'],[10,'10 s'],[15,'15 s'],[20,'20 s'],[30,'30 s']],5)}<small>Bir nechta kuzatuv kamida 5 soniya oraliq bilan navbatma-navbat tekshiriladi.</small></details>
 ${btn(S.edit?'O‘zgarishlarni saqlash':'Kuzatuvni yoqish','create()','go')+(S.edit?btn('Bekor qilish','openTab(0)','add'):'')}`,
 ()=>{const list=S.tickets.map((t,i)=>[t,i]).filter(([t])=>(t.paid||Date.now()-t.at>72e4)==S.arch);return `<header><small>Safar hamyoni</small><h1>Chiptalarim</h1><div class="chips" style="--c:2">${btn('Faol','S.arch=false;draw()',S.arch?'':'on')}${btn('Arxiv','S.arch=true;draw()',S.arch?'on':'')}</div></header>
 ${list.map(([t,i])=>{const[f='',to='']=String(t.route).split(' → ');const left=Math.ceil((72e4-Date.now()+t.at)/6e4),d=String(t.date||'').split('-'),date=d.length==3?+d[2]+' '+MON[d[1]-1]+' '+d[0]:t.date||'—';
@@ -592,10 +592,10 @@ return `<article class="tk ${t.paid?'pd':''}"><div class="th"><span>${h(t.train|
 <div class="rt"><div><small>${h(date)}</small><b>${h(t.time||'—')}</b><span>${h(f||'—')}</span></div><i>${TRAIN}</i><div><small>Borish</small><b>${h(t.arrive||'—')}</b><span>${h(to||'—')}</span></div></div>
 <div class="gr"><div><small>Vagon</small><b>${h(t.car||'—')}</b></div><div><small>Joy</small><b>${h(t.seats||'—')}</b></div></div>
 <div class="ft"><div><small>Yo‘lovchi</small><b>${h(t.names||'—')}</b></div><div><small>Narx</small><b class="pr">${money(t.price)}</b></div></div></article>
-${!t.paid&&left>0?`<div class="acts">${btn('To‘lovga o‘tish',`post({a:'paycard',slot:${t.slot||0}})`,'on')}${btn('To‘ladim',`S.tickets[${i}].paid=true;draw()`)}${btn('Bekor qilish',`cancelAsk(${i})`)}</div>`:''}
+${!t.paid&&left>0?`<div class="acts">${btn('To‘lovga o‘tish',`post({a:'paycard',slot:${t.slot||0}})`,'on')}${btn('To‘ladim',`S.tickets[${i}].paid=true;holdTick();draw()`)}${btn('Bekor qilish',`cancelAsk(${i})`)}</div>`:''}
 <div class="pdfb">${btn(SI.down+' PDF yuklab olish',`getPdf(${i})`,'go')}${t.pdf?btn('Ochish',`post({a:'open',uri:S.tickets[${i}].pdf})`):''}</div>`}).join('')||'<div class="card">Bu yerda hali chipta yo‘q.</div>'}`},
 ()=>{
-const SEC=[['e',ICO.train,'Eticket akkaunt',S.login?'Ulangan':'Ulanmagan'],['t',ICO.crown,'Tariflar',plan().n+' · '+left()+' joy qoldi'],['k',ICO.palette,'Ko‘rinish',(TH[S.theme]||TH.blue)[0]+' mavzu'],['p',ICO.users,'Yo‘lovchilar',S.people.length+' ta saqlangan'],['s',ICO.bell,'Signal va fon','Ovoz, tungi rejim, fon'],['m',MI.msg,'Bot va murojaat',S.botOk?'Telegram bot ulangan':'Bot ulanmagan']];
+const SEC=[['e',ICO.train,'Eticket akkaunt',S.login?'Ulangan':'Ulanmagan'],['t',ICO.crown,'Tariflar',plan().n+' · '+left()+' joy qoldi'],['k',ICO.palette,'Ko‘rinish',(TH[S.theme]||TH.blue)[0]+' mavzu'],['p',ICO.users,'Yo‘lovchilar',S.people.length+' ta saqlangan'],['s',ICO.bell,'Signal va fon','Ovoz, fon'],['m',MI.msg,'Bot va murojaat',S.botOk?'Telegram bot ulangan':'Bot ulanmagan']];
 const cur=SEC.find(x=>x[0]==S.sec);
 if(!cur)return `${etHero()}
 ${tkNow()}
@@ -619,8 +619,7 @@ ${btn(MI.send+(S.sending?'Yuborilmoqda…':'Yuborish'),'sendTicket()','go')}</di
 k:()=>`<div class="themes">${themeBtns()}</div>`,
 p:()=>`${S.people.length?`<div class="card">${S.people.map((p,i)=>{const st=(S.synced||{})[p.doc];return `<div class="row prow"><div><b>${h(p.last+' '+p.first)}</b><small>${st=='ok'?'Saytga qo‘shilgan ✓':st=='wait'?'Saytga qo‘shilmoqda…':st=='err'?'Saytga qo‘shilmadi. '+h((S.why||{})[p.doc]||''):'Saytga yuborilmagan'}</small></div><div>${st=='ok'?'':btn('Yuborish',`syncPax([S.people[${i}]]);draw()`)}${btn(SI.x,`S.people.splice(${i},1);draw()`,'x')}</div></div>`}).join('')}</div>`:''}
 <div class="card"><b>Yangi yo‘lovchi</b>${paxFields(9)}<input type="hidden" id="type9" value=""><input type="hidden" id="pin9" value="">${btn('Saqlash va saytga qo‘shish','addPerson()','go')}</div>`,
-s:()=>`<div class="card"><b>To‘lov signali</b><div class="quick">${[['ring','Qo‘ng‘iroq'],['siren','Sirena'],['fast','Tez'],['melody','Musiqali']].map(x=>btn(x[1],`S.tune='${x[0]}';post({a:'test',tune:S.tune});draw()`,(S.tune||'ring')==x[0]?'on':'')).join('')}</div>${btn('Eslatmalarni o‘chirish',"post({a:'stop'})",'x')}</div>
-<div class="card row"><div><b>Tungi tinch rejim</b><small>00:00–07:00 titramaydi</small></div>${sw(S.quiet,'S.quiet=!S.quiet;draw()')}</div>
+s:()=>`<div class="card row"><div><b>Ovoz</b><small>${S.mute?'O‘chirilgan':'Yoqilgan'}</small></div>${sw(!S.mute,'S.mute=!S.mute;draw()')}</div>
 <div class="card row"><div><b>Fonda ishlash</b><small>${bg?'Yoqilgan':'O‘chirilgan'}</small></div>${sw(bg,"post({a:'bg'})")}</div>`};
 return `<div class="subh"><button onclick="sec('')" aria-label="Orqaga">‹</button><h1>${cur[2]}</h1></div><div class="pg">${body[S.sec]()}</div>`}];
 const sec=k=>{S.sec=k;S.open='';S.anim=true;draw();S.anim=false;scrollTo(0,0)};
@@ -666,7 +665,7 @@ function draw(){save();if(S.tab!=3)S.anim=false;skin();S.watches.forEach((w,i)=>
 const TABS=[['Bosh',0],['Chiptalar',2],['Kuzatuv',1],['Profil',3]];
 n.innerHTML=TABS.map(([t,i])=>btn(`<span>${icon(i)}</span>${t}`,`openTab(${i})`)).join('');
 function openTab(i){S.edit=0;S.tab=i;S.anim=true;draw();S.anim=false;scrollTo(0,0)}
-function apply(w,slot){if(w)w.allow=grants().g.get(w)||0;post({a:'apply',slot:w?w.slot:slot,...(w?{cfg:{on:true,watch:true,go:true,book:!!w.allow,allow:w.allow,auto:w.auto!='0',train:w.train,kind:w.kind,cls:w.cls,berth:w.berth,n:+w.n,names:w.names,pax:w.pax||[],ref:+w.ref,near:!!+w.near,split:!!w.split,max:+w.max||0},pins:w.pins,url:w.url,q:{from:w.from,to:w.to,date:w.date}}:{cfg:{on:false,watch:false,allow:0}}),quiet:S.quiet})}
+function apply(w,slot){if(w)w.allow=grants().g.get(w)||0;if(w&&hold())return post({a:'apply',slot:w.slot,cfg:{on:false,watch:false,allow:0}});post({a:'apply',slot:w?w.slot:slot,...(w?{cfg:{on:true,watch:true,go:true,book:!!w.allow,allow:w.allow,auto:w.auto!='0',train:w.train,kind:w.kind,cls:w.cls,berth:w.berth,n:+w.n,names:w.names,pax:w.pax||[],ref:+w.ref,near:!!+w.near,split:!!w.split,max:+w.max||0},pins:w.pins,url:w.url,q:{from:w.from,to:w.to,date:w.date}}:{cfg:{on:false,watch:false,allow:0}}),quiet:S.quiet})}
 const editing=()=>S.edit?S.watches.find(x=>x.id===S.edit):undefined;
 // Tahrirlanayotgan kuzatuv egallagan joy ham bo‘sh hisoblanadi
 function freeSeats(){const o=editing(),a=o&&o.active;if(a)o.active=false;const r=grants().free;if(a)o.active=true;return r}
@@ -720,6 +719,15 @@ const locked=()=>left()<1;
 function toggle(i){const w=S.watches[i];if(!w.active&&locked())w.book='0';if(w.active){w.active=false;apply(null,w.slot)}else{const s=free();if(s===undefined)return warn(FULL);Object.assign(w,{slot:s,active:true,since:Date.now()});S.cur=w.id;apply(w);notifyWatch(w);if(+w.book&&!w.allow)warn('Avto-bron limiti yetmaydi. Kuzatuv va xabarlar ishlaydi. Avto-bron uchun Profil bo‘limidan Plus yoki Pro oling.')}regrant();draw()}
 function drop(i){const w=S.watches[i];S.watches.splice(i,1);if(w.active){apply(null,w.slot);regrant()}draw()}
 const unpaid=t=>!t.paid&&Date.now()-t.at<72e4;
+// To‘lanmagan bron bor paytda boshqa kuzatuvlar to‘xtab turadi, keyin o‘zi davom etadi
+const hold=()=>Date.now()<(S.blockUntil||0)||S.tickets.some(unpaid);
+let wasHold;
+function holdTick(){const x=hold();charge();if(x===wasHold)return;const first=wasHold===undefined;wasHold=x;if(first)return;
+if(!x){S.blockUntil=0;if(!S.tickets.some(unpaid))post({a:'stoppay'})}
+S.watches.filter(w=>w.active).forEach(w=>apply(w));if(S.tab!=1&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))draw();else save()}
+setInterval(holdTick,2000);
+// Tarif limiti faqat to‘langan bron uchun sarflanadi
+function charge(){S.tickets.forEach(t=>{if(!t.paid||!t.cost||t.charged)return;t.charged=true;if(plan().id=='free')S.freeUsed+=t.cost;else S.sub.used+=t.cost;save()})}
 function dropPay(i){if(i<0)return;S.tickets.splice(i,1);if(!S.tickets.some(unpaid))post({a:'stoppay'});S.tab=2;draw();warn('To‘lov bekor qilindi.')}
 function cancelAsk(i){const t=S.tickets[i],at=t.at;sheet([SI.x,'amb'],'To‘lovni bekor qilasizmi?',`<p>Joy saytda band. Uni bo‘shatish uchun saytda “Bekor qilish” tugmasini bosing, shundan keyin ilovaga o‘zi qaytadi.</p>${btn('Faqat ro‘yxatdan olib tashlash',`closeSheet();dropPay(S.tickets.findIndex(x=>x.at==${at}))`,'ghost')}<small>Bu tugma saytdagi bronni bekor qilmaydi.</small>`,'Saytda bekor qilish',()=>post({a:'site',slot:t.slot||0}))}
 let botT;
@@ -746,16 +754,17 @@ if(e.result!='ok')warn(e.result=='fail'?'Saqlangan parol o‘tmadi. Qo‘lda kir
 if(!retried&&((e.type=='auth'&&e.result=='ok')||(e.type=='state'&&e.login))){retried=true;syncPax(S.people)}
 if(e.type=='state'){S.login=e.login;note=e.text}
 if(e.type=='url'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w)w.url=e.url}if(e.type=='bg')bg=e.on;
-if(e.type=='tg')post({a:'tg',text:e.text,tune:S.tune,quiet:S.quiet,alert:1});
+if(e.type=='tg'&&!hold())post({a:'tg',text:e.text,mute:!!S.mute,alert:1});
+if(e.type=='unpaid'){S.blockUntil=Date.now()+72e4;holdTick();warn('Saytda to‘lanmagan bron bor. Kuzatuv to‘xtab turadi, keyin o‘zi davom etadi.')}
 if(e.type=='err')warn(e.text);
 if(e.type=='remind')sheet(['⏱','amb'],'To‘lov vaqti',`<p>${h(e.text)}</p><div class="sum"><small>To‘lanadigan summa</small><b>${money((S.tickets.find(t=>!t.paid)||{}).price)}</b></div>`,'To‘lovga o‘tish',()=>post({a:'paycard',slot:(S.tickets.find(t=>!t.paid)||{}).slot}));
 if(e.type=='pay'){const w=S.watches.find(x=>x.active&&x.slot===e.slot)||{},i=e.info||{};
 S.tickets.unshift({slot:e.slot,at:e.start||Date.now(),route:(w.from||'')+' → '+(w.to||''),date:i.date||w.date,car:i.car,seats:i.seats,train:i.train||w.train,time:i.time,arrive:i.arrive,price:i.price,secs:i.secs,disc:i.disc,n:i.n,names:i.names||w.names,paid:false});
-if(w.allow){const n=+w.n||1;if(plan().id=='free')S.freeUsed+=n;else S.sub.used+=n;w.allow=0}
-w.active=false;S.tab=2;S.arch=false;regrant();payNote(S.tickets[0]);
+if(w.allow){S.tickets[0].cost=+w.n||1;w.allow=0}
+w.active=false;S.tab=2;S.arch=false;regrant();holdTick();payNote(S.tickets[0]);post({a:'payremind',at:S.tickets[0].at,key:S.key,route:S.tickets[0].route,mute:!!S.mute});
 const t=S.tickets[0];
 post({a:'report',data:{ticket:t,key:S.key}});
-post({a:'tg',text:`Joy band qilindi!${i.secs?' ⚡ '+i.secs+' soniyada.':''} ${t.route}. Poyezd ${t.train||'—'}, vagon ${t.car||'—'}, joy ${t.seats||'—'}, ${t.date||''} ${t.time||''}, ${money(t.price)}. ${t.names||''}. To‘lov uchun 12 daqiqa.`,tune:S.tune,quiet:S.quiet,alert:1})}
+post({a:'tg',text:`Joy band qilindi!${i.secs?' ⚡ '+i.secs+' soniyada.':''} ${t.route}. Poyezd ${t.train||'—'}, vagon ${t.car||'—'}, joy ${t.seats||'—'}, ${t.date||''} ${t.time||''}, ${money(t.price)}. ${t.names||''}. To‘lov uchun 12 daqiqa.`,mute:!!S.mute,alert:1})}
 if(e.type=='pdf'){let t=S.tickets.find(x=>x.at===S.want&&!x.pdf)||S.tickets.find(x=>!x.pdf);if(!t){t={at:Date.now(),route:'Chipta'};S.tickets.unshift(t)}t.pdf=e.uri;t.paid=true;S.tab=2;S.arch=true;if(S.want===t.at){delete S.want;post({a:'save',uri:e.uri,name:pdfName(t)})}}
 if(!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)&&(S.tab!=1||e.type=='pay')&&!(S.tab==3&&S.sec=='p'&&$i('last9')?.value))draw();else save()}
 S.key=S.key||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -763,6 +772,7 @@ S.sending=false;
 draw();
 setTimeout(()=>post({a:'bot',key:S.key}),3000);
 post({a:'ver'});
+holdTick();
 // Ilova qayta ochilganda yoqilgan kuzatuvlar tiklanadi
 setTimeout(()=>{if(expire())draw()},7000);
 setTimeout(()=>S.watches.filter(w=>w.active&&w.slot!==undefined).forEach(w=>apply(w)),8000);

@@ -40,7 +40,7 @@ function GM_setValue(k, v) {
     step: '', pk: 0, popen: false, tries: 0, btn: null, lastRef: 0, enteredAt: 0, pend: null, okM: 0, booked: false, pay: false, afterN: 0, afterAt: 0
   };
 
-  if ([10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 10;
+  if ([5, 10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 10;
   // Sahifa qayta yuklansa ham taymer saqlanib qoladi
   try { st.lastRef = Number(sessionStorage.getItem('urx_lastRef')) || 0; } catch (e) { /* ignore */ }
 
@@ -212,19 +212,6 @@ function GM_setValue(k, v) {
       send({ type: 'paycancel' });
     }, 250);
   }, true);
-  function beep(times) {
-    try {
-      if (!actx) return;
-      for (var i = 0; i < times; i++) {
-        var o = actx.createOscillator(), g = actx.createGain();
-        o.type = 'square'; o.frequency.value = 880;
-        g.gain.value = 0.15;
-        o.connect(g); g.connect(actx.destination);
-        var t0 = actx.currentTime + i * 0.35;
-        o.start(t0); o.stop(t0 + 0.2);
-      }
-    } catch (err) { /* ignore */ }
-  }
   function send(m) { try { chrome.runtime.sendMessage(m); } catch (e) { /* ignore */ } }
   function payAlert() {
     // Bron bo‘ldi: shu oynadagi kuzatuv va avtomatika to‘liq o‘chadi
@@ -252,7 +239,6 @@ function GM_setValue(k, v) {
   }
   function notify(text, times) {
     send({ type: 'tg', text: text });
-    beep(times || 3);
     showTip(9000);
     try {
       if (window.Notification && Notification.permission === 'granted') new Notification('UzRail', { body: text });
@@ -520,7 +506,7 @@ function GM_setValue(k, v) {
       var tab = typeTab(need);
       if (tab && (st.tabbed || 0) < 4) {
         st.tabbed = (st.tabbed || 0) + 1; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null;
-        fire(tab); st.waitUntil = now + 900; say('Vagon turi tanlanmoqda...');
+        fire(tab); st.waitUntil = now + 500; say('Vagon turi tanlanmoqda...');
         return false;
       }
       if (!st.noCar) st.noCar = now;
@@ -534,13 +520,13 @@ function GM_setValue(k, v) {
     if (cur.n !== null && open >= 0 && carOk(cars[open]) && (st.car === null || st.car === open)) { st.car = open; st.noCar = 0; return true; }
     if (st.car !== null && cars[st.car] && carOk(cars[st.car])) {
       if (cur.n === null || open === st.car) return true;
-      fire(cars[st.car]); st.waitUntil = now + 900; st.car = null;
+      fire(cars[st.car]); st.waitUntil = now + 500; st.car = null;
       return false;
     }
     for (var i = 0; i < cars.length; i++) {
       if (st.triedCars.indexOf(i) < 0 && hasRoom(cars[i])) {
         st.car = i; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.noCar = 0;
-        fire(cars[i]); st.waitUntil = now + 900; say('Mos vagon ochilmoqda...');
+        fire(cars[i]); st.waitUntil = now + 500; say('Mos vagon ochilmoqda...');
         return false;
       }
     }
@@ -728,7 +714,7 @@ function GM_setValue(k, v) {
       st.mine[p.id] = look(p);
       st.lastSeat = p.id;
       seq(p.t, 0, 0);
-      st.waitUntil = Date.now() + 600;
+      st.waitUntil = Date.now() + 250;
       say(p.id + '-joy tanlanmoqda (' + sel.length + '/' + cfg.n + ')');
       return false;
     }
@@ -751,7 +737,7 @@ function GM_setValue(k, v) {
       return false;
     }
     var i = rnd(left);
-    st.car = i; st.triedCars.push(i); fire(cars[i]); st.waitUntil = Date.now() + 600;
+    st.car = i; st.triedCars.push(i); fire(cars[i]); st.waitUntil = Date.now() + 350;
     say('Boshqa vagon ochilmoqda...');
     return false;
   }
@@ -835,7 +821,7 @@ function GM_setValue(k, v) {
     var label = talabaLabel(st.dk);
     if (!label) {
       if (!st.dt) st.dt = now;
-      if (now - st.dt > 700) {
+      if (now - st.dt > 2500) {
         notify(who + ': bu poyezdda talaba belgisi yo\u2018q, to\u2018liq narxda davom etilmoqda', 2);
         st.dk++; st.ds = 0; st.dt = 0;
       }
@@ -847,8 +833,8 @@ function GM_setValue(k, v) {
       return visible(x) && x.textContent.trim() === 'Davom etish';
     })[0];
     var done = chk ? chk.checked : st.okClicked;
-    if (st.ds === 3 && done && box && !ok) { box.closest('.modal-layer').dispatchEvent(new MouseEvent('click', { bubbles: true })); return false; }
-    if (done && !box && !ok) { st.okClicked = false; st.dk++; st.ds = 0; st.dt = 0; st.discN = (st.discN || 0) + 1; say(who + ': talaba chegirmasi qo\u2018llandi \u2713'); return false; }
+    if (st.ds === 3 && done && box && !ok && (st.okClicked || now - st.dt > 4000)) { box.closest('.modal-layer').dispatchEvent(new MouseEvent('click', { bubbles: true })); return false; }
+    if (done && !box && !ok && (st.ds === 0 || st.ds === 3 || now - st.dt > 3000)) { st.okClicked = false; st.dk++; st.ds = 0; st.dt = 0; st.discN = (st.discN || 0) + 1; say(who + ': talaba chegirmasi qo\u2018llandi \u2713'); return false; }
     if (st.ds === 0) {
       fire(label, 2); st.ds = 1; st.dt = now; say(who + ': chegirma so\u2018ralmoqda...');
     } else if (st.ds === 1 && box) {
@@ -1126,14 +1112,14 @@ function syncRun(list) {
         return !/ng-option-disabled/.test(o.className);
       });
       if (!opts.length) {
-        if (now - (st.openAt || 0) > 300) {
+        if (now - (st.openAt || 0) > 150) {
           st.openAt = now;
           fire(select.querySelector('.ng-select-container') || select, 2);
           say('Ro\u2018yxat ochilmoqda...');
         }
         return;
       }
-      if (now - (st.pickAt || 0) < 150) return;
+      if (now - (st.pickAt || 0) < 80) return;
       var name = (cfg.names.split(',')[st.pk] || '').trim();
       if (!name) { stopRun((st.pk + 1) + '-yo\u2018lovchi ismi kiritilmagan. Sozlamalarga yozing'); return; }
       var found = opts.filter(function (o) { return nameFits(o.textContent, name); });
@@ -1204,7 +1190,7 @@ function syncRun(list) {
 
   function trainsTick() {
     var now = Date.now();
-    if (now - st.enteredAt < 800) return;
+    if (now - st.enteredAt < 250) return;
     var btns = leafMatch(/^\s*poyezdni\s*tanlash\s*$/i, 'button,a,div,span', 40);
     var want = cfg.train.trim().toUpperCase();
     for (var i = 0; i < btns.length; i++) {
@@ -1257,7 +1243,7 @@ function syncRun(list) {
     var open = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
     if (!open) return false;
     if (now < st.afterAt) return true;
-    st.afterAt = now + 120;
+    st.afterAt = now + 60;
     if (!st.personal) {
       var p = leafMatch(/^\s*Shaxsiy\s*$/i, 'strong,span,div,p,label', 20)[0];
       if (p) { fire(p, 2); st.personal = true; say('Shaxsiy karta tanlandi'); }
@@ -1288,6 +1274,10 @@ function syncRun(list) {
 
   function afterTick() {
     var now = Date.now();
+    // Sayt to‘lanmagan bron sababli rad etsa: signalsiz to‘xtab, keyinroq davom etiladi
+    if (/(to.lanmagan|неоплач\S*)[^.\n]{0,60}(buyurtma|bron|chipta|заказ|брон)/i.test(document.body.innerText || '')) {
+      st.booked = false; st.finished = true; send({ type: 'unpaid' }); return;
+    }
     if (checkoutTick(now)) return;
     var txt = document.body.innerText || '';
     if (/\b(payme|uzcard|humo|visa|mastercard)\b/i.test(txt)) {

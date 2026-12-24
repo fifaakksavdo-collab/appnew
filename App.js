@@ -76,11 +76,16 @@ const U = StyleSheet.create({
 
 // Server manzilini yozing. Bot tokeni faqat serverda turadi.
 const SERVER = 'https://chiptabron.fifaakksavdo.workers.dev';
-const VIB = { ring: [0,700,300,700], siren: [0,1200,200,1200,200,1200], fast: [0,250,100,250,100,250,100,250], melody: [0,200,100,200,100,600] };
+const VIBRATE = [0, 250, 150, 250];
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
-Notifications.setNotificationChannelAsync('chipta', { name: 'Chipta xabarlari', importance: Notifications.AndroidImportance.MAX, lightColor: '#1668E8' }).catch(() => {});
+// Android kanal ovozi keyin o‘zgarmaydi, shuning uchun har tur uchun alohida kanal
+[['yumshoq', 'Qisqa xabarlar', 'yumshoq.wav'], ['musiqali', 'Joy topildi va band qilindi', 'musiqali.wav'], ['ovozsiz', 'Ovozsiz xabarlar', null]].forEach(([id, name, sound]) =>
+  Notifications.setNotificationChannelAsync(id, { name, sound, importance: Notifications.AndroidImportance.HIGH, vibrationPattern: VIBRATE, lightColor: '#1668E8' }).catch(() => {}));
 const heading = t => t.startsWith('Joy band') ? '🎉 Joy band qilindi!' : /daqiqa qoldi|vaqti tugadi/.test(t) ? '⏰ To‘lov vaqti' : /kirib bo‘lmadi|bajarilmadi/.test(t) ? '⚠️ Diqqat' : t.includes('PDF') ? '🎫 Chiptangiz tayyor' : '🚆 ChiptaBron';
-const notify = body => Notifications.scheduleNotificationAsync({ content: { title: heading(body), body, color: '#1668E8' }, trigger: { channelId: 'chipta' } }).catch(() => {});
+const channel = (body, mute) => mute ? 'ovozsiz' : /^(Joy band qilindi|Joy topildi|Poyezdda joy chiqdi|Mos poyezd chiqdi)|^Joy band!/.test(body) ? 'musiqali' : 'yumshoq';
+const content = body => ({ title: heading(body), body, color: '#1668E8' });
+let muted = false;
+const notify = body => Notifications.scheduleNotificationAsync({ content: content(body), trigger: { channelId: channel(body, muted) } }).catch(() => {});
 // Telegram orqali kirgan foydalanuvchi: admin bog‘lanishi uchun xabarlarga qo‘shiladi
 const tgContact = () => SecureStore.getItemAsync('tguser').catch(() => null);
 const report = async m => fetch(SERVER + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg: await tgContact() }) }).catch(() => {});
@@ -285,7 +290,7 @@ setInterval(function(){
   var el = document.getElementById('ur_msg');
   var ok = urxIn();
   var s = JSON.stringify({ type: 'state', login: ok, text: el ? el.textContent : '' });
-  if (s !== prev || (!ok && ++again % 15 === 0)) { prev = s; window.ReactNativeWebView.postMessage(s) }
+  if (s !== prev || ++again % 7 === 0) { prev = s; window.ReactNativeWebView.postMessage(s) }
 }, 2000);
 })(); true;`;
 
@@ -315,6 +320,14 @@ const FILL = code.slice(code.indexOf('/*FILL*/'), code.indexOf('/*ENDFILL*/'));
 const SYNC = code.slice(code.indexOf('/*SYNC*/'), code.indexOf('/*ENDSYNC*/'));
 // Kirish funksiyasi fon sahifasining o‘zida ham ishlashi uchun INJECT ichidan olinadi
 const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan')) + INJECT.slice(INJECT.indexOf('window.__urxLogin ='), INJECT.indexOf('var search ='));
+// Ko‘rinmas Telegram oynasida "Qabul qilish" tugmasi bosiladi
+const TG_ACCEPT = `(function(){
+if (location.hostname !== 'oauth.telegram.org') return;
+var n = 0, iv = setInterval(function(){
+  var b = Array.from(document.querySelectorAll('button, a')).filter(function(x){ return /^(accept|allow|confirm|принять|разрешить|подтвердить|tasdiqlash|ruxsat berish)$/i.test(x.textContent.trim()) })[0];
+  if (b) { b.click(); clearInterval(iv) } else if (++n > 30) clearInterval(iv);
+}, 500);
+})(); true;`;
 // Qo‘lda kirish oynasi: avval eskirgan sessiya tozalanadi (bir marta)
 const MANUAL_CLEAN = `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || sessionStorage.getItem('urx_clean')) return;
@@ -331,12 +344,15 @@ var vp = document.querySelector('meta[name=viewport]') || document.head.appendCh
 vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1';
 ${INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan'))}
 var post = function(o){ window.ReactNativeWebView.postMessage(JSON.stringify(o)) };
-document.addEventListener('input', function(){
+var grabCred = function(){
   var pw = document.querySelector('input[type=password], input[formcontrolname=password]');
   if (!pw || !pw.value) return;
   var user = Array.from((pw.closest('form') || document.body).querySelectorAll('input')).filter(function(e){ return e !== pw && e.offsetWidth > 0 && ['text','tel','email'].indexOf(e.type) >= 0 })[0];
   if (user && user.value) post({ type: 'typed', u: user.value, p: pw.value });
-}, true);
+};
+document.addEventListener('input', grabCred, true);
+document.addEventListener('click', grabCred, true);
+setInterval(grabCred, 700);
 window.__check = function(force){
   var pw = document.querySelector('input[type=password]');
   if (urxIn() && !(pw && pw.offsetWidth > 0) && location.pathname.indexOf('/auth') < 0) {
@@ -562,7 +578,33 @@ export default function App() {
     if (step === 'back' && d.sent) { paySite(); Alert.alert('To‘lov', 'Natijani saytda tekshiring.'); }
   };
   const app = useRef(null);
-  const timers = useRef([]);
+  // To‘lov eslatmalari: 6 daqiqa, 3 daqiqa qolganda va vaqt tugaganda
+  const pays = useRef([]);
+  const payRemind = async m => {
+    stopRemind();
+    const steps = [[6, 'To‘lov uchun 6 daqiqa qoldi!'], [9, 'To‘lov uchun 3 daqiqa qoldi!'], [12, 'To‘lov vaqti tugadi']];
+    const list = steps.map(([min, text]) => ({ at: m.at + min * 60000, text: `${text} ${m.route}`, key: m.key }));
+    pays.current = list;
+    // Telefon bildirishnomasi oldindan rejalanadi: ilova yopilsa ham keladi
+    for (const r of list) {
+      const seconds = Math.round((r.at - Date.now()) / 1000);
+      if (seconds < 1) continue;
+      r.id = await Notifications.scheduleNotificationAsync({ content: content(r.text), trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, channelId: channel(r.text, muted) } }).catch(() => null);
+      if (r.dead && r.id) Notifications.cancelScheduledNotificationAsync(r.id).catch(() => {});
+    }
+  };
+  const stopRemind = () => {
+    pays.current.forEach(r => { r.dead = true; if (r.id) Notifications.cancelScheduledNotificationAsync(r.id).catch(() => {}); });
+    pays.current = [];
+  };
+  // Ilova ichidagi oyna va foydalanuvchi boti
+  const remindTick = () => pays.current.forEach(r => {
+    if (r.done || Date.now() < r.at) return;
+    r.done = true;
+    Vibration.vibrate(VIBRATE);
+    toUi({ type: 'remind', text: r.text });
+    api('/remind', { key: r.key, text: r.text }).catch(() => {});
+  });
   const [site, setSite] = useState(false);
   const [manual, setManual] = useState(false);
   const manualRef = useRef(false);
@@ -570,6 +612,8 @@ export default function App() {
   const manualWeb = useRef(null);
   const typed = useRef(null);
   const badCred = useRef(false);
+  const fails3 = useRef(0);
+  const [quietTg, setQuietTg] = useState(false);
   // Hamrohlar alohida oynada emas, 3 ta oynadan birida qo‘shiladi
   const syncSlot = useRef(null);
   const resume = useRef(false);
@@ -605,7 +649,10 @@ export default function App() {
   const task = async () => {
     while (BackgroundService.isRunning()) {
       webs.current.forEach(w => w?.injectJavaScript("window.__tick && window.__tick({type:'tick'}); true;"));
+      app.current?.injectJavaScript('window.holdTick && holdTick(); true;');
       pumpRef.current();
+      remindTick();
+      bgStatus();
       await new Promise(ok => setTimeout(ok, 1000));
     }
   };
@@ -615,7 +662,7 @@ export default function App() {
       if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
       await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
       await BackgroundService.start(task, {
-        taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
+        taskName: 'bilet', progressBar: { max: 100, value: 0, indeterminate: true }, taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
         taskIcon: { name: 'notification_icon', type: 'drawable' },
       });
       toUi({ type: 'bg', on: true });
@@ -666,6 +713,7 @@ export default function App() {
   const saveTg = u => {
     if (!u || !u.id) return;
     tgData.current = u;
+    SecureStore.setItemAsync('tgauth', JSON.stringify(u)).catch(() => {});
     const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yo‘q)`;
     const photo = /^https:\/\/t\.me\/[^"'<>\s]+$/.test(u.photo_url || '') ? u.photo_url : '';
     pendingTg.current = { name, photo };
@@ -684,7 +732,8 @@ export default function App() {
   const api = (path, body) => fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
 
   // Telegram orqali kirish: faqat Telegram oynasi ko‘rinadi, sayt fonda qabul qiladi
-  const openTg = async () => {
+  const openTg = async (quiet = false) => {
+    setQuietTg(quiet);
     const origin = 'https://eticket.uzrailpass.uz';
     const q = `origin=${encodeURIComponent(origin)}&return_to=${encodeURIComponent(origin + '/uz/auth/login')}&request_access=write`;
     try {
@@ -692,7 +741,25 @@ export default function App() {
       const id = (html.match(/TWidgetLogin\.init\(\s*['"][^'"]*['"]\s*,\s*(\d+)/) || html.match(/bot_id["'=:\s]+(\d+)/) || html.match(/data-bot-id="(\d+)"/) || html.match(/auth\?bot_id=(\d+)/) || [])[1];
       if (!id) throw new Error('bot_id');
       setTgAuth(`https://oauth.telegram.org/auth?bot_id=${id}&${q}`);
-    } catch { Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
+    } catch { if (!quiet) Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
+  };
+  // Telegram sessiyasi uzilsa oyna ko‘rsatilmaydi: 1) saqlangan ruxsat, 2) ko‘rinmas tasdiqlash
+  const tgReconnect = async () => {
+    const saved = await SecureStore.getItemAsync('tgauth').catch(() => null);
+    if (saved) webs.current[0]?.injectJavaScript(`(function(){
+      if (location.hostname !== 'eticket.uzrailpass.uz') return;
+      sessionStorage.setItem('urx_tg', JSON.stringify({ t: Date.now(), n: 0, u: ${saved} }));
+      location.href = '/uz/auth/login';
+    })(); true;`);
+    setTimeout(() => {
+      if (okSlots.current.some(Boolean)) return;
+      openTg(true);
+      setTimeout(() => {
+        if (okSlots.current.some(Boolean)) return;
+        setTgAuth(null);
+        notify('Akkauntga kirib bo‘lmadi. Profilda Telegram orqali bir marta tasdiqlang');
+      }, 30000);
+    }, saved ? 20000 : 0);
   };
   // true: manzilni Telegram oynasi ochaveradi
   const tgStep = url => {
@@ -758,7 +825,7 @@ export default function App() {
 
   const onUi = e => {
     const m = parse(e);
-    if (m.a === 'tglogin') openTg();
+    if (m.a === 'tglogin') openTg(false);
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
@@ -769,11 +836,12 @@ export default function App() {
       .then(r => toUi({ type: 'ticket', ok: r.ok, err: r.error })).catch(() => toUi({ type: 'ticket' }));
     if (m.a === 'site') show(m.slot || 0);
     if (m.a === 'paycard') openPay(m.slot || 0);
-    if (m.a === 'stoppay') { timers.current.forEach(clearTimeout); timers.current = []; }
-    if (m.a === 'cred' || m.a === 'forget') SecureStore.deleteItemAsync('tguser');
-    if (m.a === 'cred') { badCred.current = false; saveCred(m); }
+    if (m.a === 'stoppay') stopRemind();
+    if (m.a === 'payremind') { muted = !!m.mute; payRemind(m); }
+    if (m.a === 'cred' || m.a === 'forget') { SecureStore.deleteItemAsync('tguser'); SecureStore.deleteItemAsync('tgauth'); }
+    if (m.a === 'cred') { badCred.current = false; fails3.current = 0; saveCred(m); }
     if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
-    if (m.a === 'relogin') { badCred.current = false; tries.current = []; lastLogin.current = 0; login(); }
+    if (m.a === 'relogin') { badCred.current = false; fails3.current = 0; tries.current = []; lastLogin.current = 0; login(); }
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
@@ -796,19 +864,11 @@ export default function App() {
     if (m.a === 'stclose') { query.current = ''; setLookup(false); }
     if (m.a === 'save') saveToPhone(m.uri, m.name);
     if (m.a === 'open') Sharing.shareAsync(m.uri, { mimeType: 'application/pdf' });
-    if (m.a === 'test') Vibration.vibrate(VIB[m.tune] || VIB.ring);
     if (m.a === 'tg') {
-      const buzz = () => { if (!(m.quiet && new Date().getHours() < 7)) Vibration.vibrate(VIB[m.tune] || VIB.ring); };
+      muted = !!m.mute;
       notify(m.text);
-      if (m.alert) buzz();
-      if (m.text.startsWith('Joy band')) {
-        timers.current.push(...[6, 9, 11, 12].map(min => setTimeout(() => {
-          const note = min < 12 ? `To‘lov uchun taxminan ${12 - min} daqiqa qoldi!` : 'To‘lov vaqti tugadi';
-          buzz(); notify(note); toUi({ type: 'remind', text: note });
-        }, min * 60000)));
-      }
+      if (m.alert) Vibration.vibrate(VIBRATE);
     }
-    if (m.a === 'stop') timers.current.forEach(clearTimeout);
   };
 
   const tries = useRef([]);
@@ -822,12 +882,7 @@ export default function App() {
     if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
     if (!raw) {
-      // Telegram foydalanuvchisi: sessiya uzilsa Telegram oynasi o‘zi ochiladi (10 daqiqada ko‘pi bilan 1 marta)
-      if (await tgContact() && Date.now() - lastTg.current > 600000) {
-        lastTg.current = Date.now();
-        notify('Akkaunt uzildi. Telegram orqali qayta tasdiqlang');
-        openTg();
-      }
+      if (await tgContact() && Date.now() - lastTg.current > 120000) { lastTg.current = Date.now(); tgReconnect(); }
       return;
     }
     const { u, p } = JSON.parse(raw);
@@ -863,7 +918,7 @@ export default function App() {
     const on = [0, 1, 2].filter(i => active.current[i]);
     if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); return; }
     const now = Date.now();
-    if (!on.length || now - lastGo.current < 3000) return;
+    if (!on.length || now - lastGo.current < 2000) return;
     const due = on.filter(i => now - (went.current[i] || 0) >= (+cfgs.current[i]?.cfg?.ref || 10) * 1000)
       .sort((x, y) => (went.current[x] || 0) - (went.current[y] || 0));
     if (!due.length) return;
@@ -873,10 +928,19 @@ export default function App() {
   const pumpRef = useRef(pump);
   pumpRef.current = pump;
   useEffect(() => {
-    const t = setInterval(() => pumpRef.current(), 1000);
+    const t = setInterval(() => { pumpRef.current(); remindTick(); }, 500);
     return () => clearInterval(t);
   }, []);
 
+  // Akkaunt uzilgan bo‘lsa, ilova o‘zi qayta kirishga urinaveradi
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!loadedAt.current.length || okSlots.current.some(Boolean) || payData.current || siteOpen.current) return;
+      const slot = [0, 1, 2].find(i => Date.now() - (held.current[i] || 0) > 720000);
+      if (slot !== undefined) loginRef.current(slot);
+    }, 20000);
+    return () => clearInterval(t);
+  }, []);
   // Ilovaga qaytganda akkaunt uzilgan bo‘lsa, qayta kiriladi
   const loginRef = useRef(login);
   loginRef.current = login;
@@ -1001,10 +1065,16 @@ export default function App() {
 
   const checks = useRef(0);
   // Fondagi bildirishnomada jonli holat
+  const spin = useRef(0);
   const bgStatus = () => {
     if (!BackgroundService.isRunning()) return;
     const n = active.current.filter(Boolean).length, t = new Date().toTimeString().slice(0, 5);
-    BackgroundService.updateNotification({ taskDesc: n ? `🔍 ${n} ta kuzatuv · ${checks.current} marta tekshirildi · ${t}` : '⏸ Faol kuzatuv yo‘q' }).catch(() => {});
+    const icon = ['◐', '◓', '◑', '◒'][spin.current++ % 4];
+    BackgroundService.updateNotification({
+      taskTitle: n ? `${icon} ${n} ta kuzatuv faol` : '⏸ Faol kuzatuv yo‘q',
+      taskDesc: `🔍 ${checks.current} marta tekshirildi · ${t}`,
+      progressBar: { max: 100, value: 0, indeterminate: n > 0 },
+    }).catch(() => {});
   };
 
   const onSite = slot => e => {
@@ -1038,13 +1108,17 @@ export default function App() {
     if (m.type === 'auth') {
       if (manualRef.current) return;
       toUi(m);
-      // Saqlangan parol o‘tmadi: qayta urinmasdan, qo‘lda kirish oynasi ochiladi
-      if (m.result === 'fail') { badCred.current = true; clearInterval(loginTimer.current); if (!waitAuth.current) openManual(); }
+      // Sekin sayt ham "fail" berishi mumkin: 3 marta ketma-ket o‘tmasagina to‘xtaydi. Oyna ochilmaydi
+      if (m.result === 'fail') {
+        clearInterval(loginTimer.current);
+        if (++fails3.current >= 3) { badCred.current = true; notify('Akkauntga kirib bo‘lmadi. Profilda login va parolni tekshiring'); }
+      }
+      if (m.result === 'ok') fails3.current = 0;
       if (m.result === 'ok') {
         tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
-      } else if (tries.current[0] === 3) notify('Akkauntga kirib bo‘lmadi. Parolni tekshiring yoki Telegram orqali kiring');
+      }
     }
     if (m.type === 'search') {
       if (m.ok) fails.current[slot] = 0;
@@ -1057,7 +1131,7 @@ export default function App() {
     if (m.type === 'check' && m.phase !== 'start') { checks.current++; bgStatus(); }
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
-    else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check'].includes(m.type)) toUi(m.type === 'state' ? { ...m, login: m.login || okSlots.current.some(Boolean) } : m);
+    else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check', 'unpaid'].includes(m.type)) toUi(m.type === 'state' ? { ...m, login: m.login || okSlots.current.some(Boolean) } : m);
     if (m.type === 'pay') { held.current[slot] = Date.now(); active.current[slot] = false; setSite(false); }
     if (m.type === 'paycancel') { held.current[slot] = 0; setSite(false); }
   };
@@ -1095,10 +1169,11 @@ export default function App() {
               onShouldStartLoadWithRequest={r => { if (!r.url.startsWith('tg:')) return true; Linking.openURL(r.url).catch(() => {}); return false; }}
               injectedJavaScriptBeforeContentLoaded={MANUAL_CLEAN} injectedJavaScript={MANUAL} onMessage={onManual} />
           </View>}
-          {tgAuth && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 3, backgroundColor: '#fff' }}>
+          {tgAuth && <View pointerEvents={quietTg ? 'none' : 'auto'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: quietTg ? -1 : 3, opacity: quietTg ? 0 : 1, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
             <WebView source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
-              originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => tgStep(r.url)}
+              originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => quietTg && r.url.startsWith('tg:') ? false : tgStep(r.url)}
+              injectedJavaScript={quietTg ? TG_ACCEPT : 'true;'}
               onNavigationStateChange={n => { if (n.url.includes('tgAuthResult=')) tgStep(n.url); }} />
           </View>}
         </View>

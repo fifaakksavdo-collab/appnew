@@ -255,6 +255,7 @@ export default {
         return json(await link(env, m));
       }
       if (pathname === '/notify') { await watchNotice(env, m); return json({ ok: true }); }
+      if (pathname === '/remind') return json({ ok: await toUser(env, m.key, `⏰ ${clean(m.text, 200)}`) });
       if (pathname === '/ticket') { await ticket(env, m); return json({ ok: true }); }
       if (pathname === '/order') {
         // Webhook uzilgan bo‘lsa, o‘zi qayta ulanadi
