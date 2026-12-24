@@ -117,7 +117,8 @@ var urxIn = function(){
   var out = Array.prototype.some.call(document.querySelectorAll('a,button,li,span'), function(e){ return /^\\s*(chiqish|выйти|выход|log ?out)\\s*$/i.test(e.textContent) });
   var live = (all.match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g) || []).some(function(t){ try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return !x || x * 1000 > Date.now() } catch (e) { return true } });
   var guest = document.querySelector('a.login-link, form.login__form') || location.pathname.indexOf('/auth') >= 0;
-  return out || live || (!guest && !!document.querySelector('a[href*="/cabinet"]'));
+  var bearer = !guest && Date.now() - (+sessionStorage.getItem('urx_bearer') || 0) < 600000;
+  return out || live || bearer || (!guest && !!document.querySelector('a[href*="/cabinet"]'));
 };
 // Javobsiz qolgan so‘rov: sahifa yangilanadi. 401: eskirgan sessiya tozalanib, qayta kiriladi
 var pend = [];
@@ -135,7 +136,12 @@ var finish = function(r, status){
   [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
   if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); location.reload() }
 };
-var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send;
+var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send, xhead = XP.setRequestHeader;
+XP.setRequestHeader = function(k, v){
+  var x = this;
+  if (String(k).toLowerCase() === 'authorization' && /^bearer .{10,}/i.test(v)) x.addEventListener('loadend', function(){
+    if (x.status >= 200 && x.status < 300) sessionStorage.setItem('urx_bearer', Date.now()); else if (x.status === 401) sessionStorage.removeItem('urx_bearer') });
+  return xhead.apply(this, arguments) };
 XP.open = function(m, u){ this.__m = m; this.__u = String(u); return xopen.apply(this, arguments) };
 XP.send = function(){ var x = this, r = track(x.__m, x.__u); x.addEventListener('loadend', function(){ finish(r, x.status) }); return xsend.apply(this, arguments) };
 var ofetch = window.fetch;
@@ -293,6 +299,37 @@ const FILL = code.slice(code.indexOf('/*FILL*/'), code.indexOf('/*ENDFILL*/'));
 const SYNC = code.slice(code.indexOf('/*SYNC*/'), code.indexOf('/*ENDSYNC*/'));
 // Kirish funksiyasi fon sahifasining o‘zida ham ishlashi uchun INJECT ichidan olinadi
 const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan')) + INJECT.slice(INJECT.indexOf('window.__urxLogin ='), INJECT.indexOf('var search ='));
+// Qo‘lda kirish oynasi: avval eskirgan sessiya tozalanadi (bir marta)
+const MANUAL_CLEAN = `(function(){
+if (location.hostname !== 'eticket.uzrailpass.uz' || sessionStorage.getItem('urx_clean')) return;
+sessionStorage.setItem('urx_clean', '1');
+[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
+document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
+})(); true;`;
+// Foydalanuvchi o‘zi kiradi; kirish amalga oshgani kuzatiladi
+const MANUAL = `(function(){
+if (location.hostname !== 'eticket.uzrailpass.uz' || window.__manual) return;
+window.__manual = true;
+// Sayt telefon ekraniga moslab ko‘rsatiladi
+var vp = document.querySelector('meta[name=viewport]') || document.head.appendChild(document.createElement('meta'));
+vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1';
+${INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan'))}
+var post = function(o){ window.ReactNativeWebView.postMessage(JSON.stringify(o)) };
+document.addEventListener('input', function(){
+  var pw = document.querySelector('input[type=password], input[formcontrolname=password]');
+  if (!pw || !pw.value) return;
+  var user = Array.from((pw.closest('form') || document.body).querySelectorAll('input')).filter(function(e){ return e !== pw && e.offsetWidth > 0 && ['text','tel','email'].indexOf(e.type) >= 0 })[0];
+  if (user && user.value) post({ type: 'typed', u: user.value, p: pw.value });
+}, true);
+window.__check = function(force){
+  var pw = document.querySelector('input[type=password]');
+  if (urxIn() && !(pw && pw.offsetWidth > 0) && location.pathname.indexOf('/auth') < 0) {
+    var copy = function(s){ var o = {}; Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0) o[k] = s.getItem(k) }); return o };
+    clearInterval(iv); post({ type: 'done', session: copy(sessionStorage), local: copy(localStorage) });
+  } else if (force) post({ type: 'notyet' });
+};
+var iv = setInterval(window.__check, 1000);
+})(); true;`;
 // Sayt login so‘rayapti, demak eski token yaroqsiz: tozalab, qaytadan kiriladi
 const loginScript = (u, p) => `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
@@ -472,6 +509,8 @@ export default function App() {
   const shown = useRef(0);
   const [view, setView] = useState(0);
   const web = { get current() { return webs.current[shown.current]; } };
+  const siteOpen = useRef(false);
+  siteOpen.current = site;
   const show = i => { shown.current = i; setView(i); setSite(true); };
   const [pay, setPay] = useState(null);
   const payData = useRef(null);
@@ -509,6 +548,12 @@ export default function App() {
   const app = useRef(null);
   const timers = useRef([]);
   const [site, setSite] = useState(false);
+  const [manual, setManual] = useState(false);
+  const manualRef = useRef(false);
+  manualRef.current = manual;
+  const manualWeb = useRef(null);
+  const typed = useRef(null);
+  const badCred = useRef(false);
   const [job, setJob] = useState(null);
   const jobErr = useRef('');
   const [tgAuth, setTgAuth] = useState(null);
@@ -529,11 +574,12 @@ export default function App() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (tgAuth) { setTgAuth(null); return true; }
+      if (manual) { setManual(false); return true; }
       if (!site) return false;
       setSite(false); return true;
     });
     return () => sub.remove();
-  }, [site, tgAuth]);
+  }, [site, tgAuth, manual]);
 
   // Xizmat ishlab turganda saytga har soniyada "tik" yuboradi
   const task = async () => {
@@ -644,6 +690,7 @@ export default function App() {
     okSlots.current = [];
     [0, 1, 2].forEach(i => webs.current[i]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
+      sessionStorage.removeItem('urx_bearer');
       [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
       document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
       location.href = '/uz/auth/login';
@@ -657,9 +704,39 @@ export default function App() {
     if (other) { signOut(); setTimeout(() => login(), 3000); } else login();
   };
 
+  const openManual = () => {
+    clearInterval(loginTimer.current);
+    typed.current = null; manualRef.current = true;
+    setSite(false); setManual(true);
+  };
+  const onManual = async e => {
+    const m = parse(e);
+    if (m.type === 'typed') typed.current = { u: m.u, p: m.p };
+    if (m.type === 'notyet') Alert.alert('Hali kirilmagan', 'Saytda login va parolni yozib, kirishni yakunlang.');
+    if (m.type !== 'done' || !manualRef.current) return;
+    manualRef.current = false;
+    const c = typed.current; typed.current = null;
+    // Parol ushlanmagan bo‘lsa, eski (noto‘g‘ri bo‘lishi mumkin) parol o‘chiriladi
+    if (c) await SecureStore.setItemAsync('eticket', JSON.stringify(c));
+    else await SecureStore.deleteItemAsync('eticket');
+    await SecureStore.deleteItemAsync('tguser');
+    badCred.current = false; tries.current = []; lastLogin.current = Date.now(); okSlots.current = [];
+    const data = JSON.stringify({ s: m.session, l: m.local });
+    [0, 1, 2].forEach(i => { loadedAt.current[i] = Date.now(); webs.current[i]?.injectJavaScript(`(function(){
+      if (location.hostname !== 'eticket.uzrailpass.uz') return;
+      var d = ${data};
+      Object.keys(d.l).forEach(function(k){ localStorage.setItem(k, d.l[k]) });
+      Object.keys(d.s).forEach(function(k){ sessionStorage.setItem(k, d.s[k]) });
+      location.href = '/uz/home';
+    })(); true;`); });
+    setManual(false);
+    toUi({ type: 'manual', u: c ? c.u : '' });
+  };
+
   const onUi = e => {
     const m = parse(e);
     if (m.a === 'tglogin') openTg();
+    if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
@@ -671,9 +748,9 @@ export default function App() {
     if (m.a === 'paycard') openPay(m.slot || 0);
     if (m.a === 'stoppay') { timers.current.forEach(clearTimeout); timers.current = []; }
     if (m.a === 'cred' || m.a === 'forget') SecureStore.deleteItemAsync('tguser');
-    if (m.a === 'cred') saveCred(m);
+    if (m.a === 'cred') { badCred.current = false; saveCred(m); }
     if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
-    if (m.a === 'relogin') { tries.current = []; lastLogin.current = 0; login(); }
+    if (m.a === 'relogin') { badCred.current = false; tries.current = []; lastLogin.current = 0; login(); }
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
@@ -712,6 +789,8 @@ export default function App() {
   const lastLogin = useRef(0);
   const loginTimer = useRef(null);
   const login = async (slot = 0) => {
+    // Qo‘lda kirish ochiq yoki sayt parolni rad etgan bo‘lsa, avtomatik urinilmaydi
+    if (manualRef.current || badCred.current) return;
     // Sessiya umumiy: bir vaqtda bitta urinish. 3 marta o‘tmasa 5 daqiqa kutadi
     if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
@@ -885,6 +964,7 @@ export default function App() {
       } else {
         // Sahifa endigina ochilgan bo‘lsa, sessiya tiklanishini kutamiz
         if (Date.now() - (loadedAt.current[slot] || 0) < 8000) return;
+        if (siteOpen.current && shown.current === slot) return;
         okSlots.current[slot] = false;
         // Boshqa oynada akkaunt ulangan: bu oyna eskirgan, bir marta yangilanadi
         if (okSlots.current.some(Boolean) && !retry.current[slot]) { retry.current[slot] = true; reloadSite(slot); return; }
@@ -898,7 +978,10 @@ export default function App() {
     if (m.type === 'tgbot' && /^\w{3,32}$/.test(m.name)) tgBot.current = m.name;
     if (m.type === 'tguser') saveTg(m.user);
     if (m.type === 'auth') {
+      if (manualRef.current) return;
       toUi(m);
+      // Saqlangan parol o‘tmadi: qayta urinmasdan, qo‘lda kirish oynasi ochiladi
+      if (m.result === 'fail') { badCred.current = true; clearInterval(loginTimer.current); if (!waitAuth.current) openManual(); }
       if (m.result === 'ok') {
         if (waitAuth.current) { clearTimeout(waitAuth.current); waitAuth.current = null; setJob({ id: Date.now(), list: current.current }); }
         tries.current[0] = 0;
@@ -917,7 +1000,7 @@ export default function App() {
     if (m.type === 'check' && m.phase !== 'start') { checks.current++; bgStatus(); }
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
-    else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check'].includes(m.type)) toUi(m);
+    else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check'].includes(m.type)) toUi(m.type === 'state' ? { ...m, login: m.login || okSlots.current.some(Boolean) } : m);
     if (m.type === 'pay') { active.current[slot] = false; setSite(false); }
     if (m.type === 'paycancel') setSite(false);
   };
@@ -948,6 +1031,17 @@ export default function App() {
             onPay={c => { Object.assign(payData.current, c, { started: true, at: Date.now() }); stage('work'); }}
             onOtp={otp => { Object.assign(payData.current, { otp, wait: '', at: Date.now() }); stage('work'); }} />}
           {!!update && <UpdateScreen build={update} skin={skin} onClose={() => setUpdate(0)} />}
+          {manual && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, backgroundColor: '#fff' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, backgroundColor: skin.accent }}>
+              <Pressable onPress={() => setManual(false)}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
+              <Pressable onPress={() => manualWeb.current?.injectJavaScript('window.__check && window.__check(true); true;')}><Text style={{ color: '#fff', fontWeight: '700' }}>✓ Kirdim</Text></Pressable>
+            </View>
+            <Text style={{ paddingHorizontal: 16, paddingVertical: 6, fontSize: 12, color: '#475569' }}>Qayta ulanish uchun login va parol faqat shu telefonda shifrlab saqlanadi.</Text>
+            <WebView ref={manualWeb} source={{ uri: 'https://eticket.uzrailpass.uz/uz/auth/login' }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
+              textZoom={100} originWhitelist={['https://*', 'tg://*']}
+              onShouldStartLoadWithRequest={r => { if (!r.url.startsWith('tg:')) return true; Linking.openURL(r.url).catch(() => {}); return false; }}
+              injectedJavaScriptBeforeContentLoaded={MANUAL_CLEAN} injectedJavaScript={MANUAL} onMessage={onManual} />
+          </View>}
           {tgAuth && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 3, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
             <WebView source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
