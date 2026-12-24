@@ -935,6 +935,7 @@ function GM_setValue(k, v) {
     var put = function (el, val, same, label) {
       if (!el) { missing.push(label); return; }
       if (!same(el.value)) setValue(el, val);
+      if (!same(el.value) && el.tagName === 'INPUT' && el.type !== 'date') { el.focus(); el.select(); document.execCommand('insertText', false, val); el.dispatchEvent(new Event('blur', { bubbles: true })); }
       if (!same(el.value)) missing.push(label);
     };
     var eq = function (a) { return function (v) { return norm(v) === norm(a); }; };

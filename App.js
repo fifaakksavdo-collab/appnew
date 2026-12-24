@@ -105,7 +105,7 @@ var chrome = {
     onMessage: { addListener: function(f){ window.__tick = f; setInterval(function(){ f({ type: 'tick' }) }, 250) } }
   }
 };
-new Function('chrome', ${JSON.stringify(code)})(chrome);
+try { new Function('chrome', ${JSON.stringify(code)})(chrome); } catch (e) {}
 // Akkaunt holati va kuzatuv xabarini ilovaga yuborish
 // Saytdan yuklangan PDF chiptani ushlab olish
 var grab = function(b){ var f = new FileReader(); f.onload = function(){ var d = String(f.result).split(',')[1] || ''; if (d.indexOf('JVBER') === 0) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'pdf', data: d })) }; f.readAsDataURL(b) };
@@ -153,24 +153,29 @@ window.__urxLogin = function(u, p){
   var n = 0, sent = false;
   var vis = function(e){ return e.offsetWidth > 0 && !e.closest('#urx') };
   var set = function(el, v){ el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); ['input','change','blur'].forEach(function(t){ el.dispatchEvent(new Event(t, { bubbles: true })) }) };
+  var type = function(el, v){ el.focus(); el.select(); try { document.execCommand('insertText', false, v) } catch (e) {} el.dispatchEvent(new Event('blur', { bubbles: true })) };
+  var q = function(s, root){ return Array.from((root || document).querySelectorAll(s)).filter(vis) };
   var done = function(r){ clearInterval(iv); window.__logging = false; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'auth', result: r })) };
+  var mail = u.indexOf('@') > 0, digits = u.replace(/\\D/g, '').slice(-9), typed = 0, wait = 0;
   var iv = setInterval(function(){
-    var form = document.querySelector('form.login__form');
-    if (!sent && !form && n > 3 && urxIn()) return done('ok');
-    if (++n > 30) return done(sent ? 'fail' : urxIn() ? 'ok' : 'noform');
-    if (sent) { if (!form && (urxIn() || location.pathname.indexOf('/auth') < 0)) done('ok'); return }
-    if (!form) { var a = document.querySelector('a.login-link'); if (a && n % 6 === 1) a.click(); return }
-    var mail = u.indexOf('@') > 0;
-    var tab = Array.from(document.querySelectorAll('.tab__item')).filter(function(e){ return e.textContent.trim().toUpperCase() === (mail ? 'POCHTA' : 'TELEFON') })[0];
-    if (tab && !tab.classList.contains('active')) { tab.click(); return }
-    var box = form, pw = form.querySelector('input[formcontrolname=password]');
-    var user = mail ? form.querySelector('input:not([type=password])') : form.querySelector('input[formcontrolname=phone]');
-    if (!user || !pw) return;
-    var digits = u.split('').filter(function(c){ return c >= '0' && c <= '9' }).join('');
-    set(user, mail ? u : digits.slice(-9)); set(pw, p);
-    setTimeout(function(){ var s = Array.from(box.querySelectorAll('button')).filter(function(e){ return vis(e) && !e.disabled && (e.type === 'submit' || /kirish|войти/i.test(e.textContent)) })[0]; if (s) s.click(); else sent = false }, 500);
-    sent = true; n = 5;
-  }, 1000);
+    var pw = q('input[formcontrolname=password], input[type=password]')[0];
+    var form = pw && (pw.closest('form') || document.body);
+    if (!sent && !pw && n > 3 && urxIn()) return done('ok');
+    if (++n > 45) return done(sent ? 'fail' : urxIn() ? 'ok' : 'noform');
+    if (sent) { if (!pw && (urxIn() || location.pathname.indexOf('/auth') < 0)) done('ok'); return }
+    if (!pw) { var a = q('a.login-link')[0]; if (a && n % 6 === 1) a.click(); return }
+    var user = q('input', form).filter(function(e){ if (e === pw || /^(password|checkbox|radio|hidden)$/.test(e.type)) return false; var k = (e.getAttribute('formcontrolname') || '') + ' ' + e.type + ' ' + e.placeholder; return mail ? /mail|pochta|login/i.test(k) : /phone|tel|998/i.test(k) })[0];
+    if (!user) { var tab = q('button, a, li, div, span').filter(function(e){ return e.textContent.trim().toUpperCase() === (mail ? 'POCHTA' : 'TELEFON') }).pop(); if (tab) tab.click(); return }
+    var fits = mail ? user.value === u : user.value.replace(/\\D/g, '').slice(-9) === digits;
+    if (!fits || pw.value !== p) {
+      if (++typed > 1) { if (!fits) type(user, mail ? u : digits); if (pw.value !== p) type(pw, p) }
+      else { set(user, mail ? u : digits); set(pw, p) }
+      return;
+    }
+    var s = q('button, input[type=submit]').filter(function(e){ return /^\\s*(kirish|войти)\\s*$/i.test(e.textContent || e.value) })[0];
+    if (!s || s.disabled) { if (++wait > 6) { wait = 0; type(user, mail ? u : digits); type(pw, p) } return }
+    s.click(); sent = true; n = 5;
+  }, 700);
 };
 var search = function(q){
   var step = 0, n = 0, t = 0;
@@ -239,6 +244,18 @@ window.addEventListener('message', function(e){
     if (u && u.id) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'tguser', user: u }));
   } catch (err) {}
 });
+setInterval(function(){
+  var f = document.querySelector('iframe[src*="oauth.telegram.org/embed/"]');
+  if (!f) return;
+  var bot = (f.src.split('/embed/')[1] || '').split('?')[0];
+  if (bot && !window.__tgBot) { window.__tgBot = bot; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'tgbot', name: bot })) }
+  var raw = sessionStorage.getItem('urx_tg');
+  if (!raw) return;
+  var x = JSON.parse(raw);
+  if (Date.now() - x.t > 120000 || x.n >= 3 || urxIn()) return sessionStorage.removeItem('urx_tg');
+  x.n++; sessionStorage.setItem('urx_tg', JSON.stringify(x));
+  window.dispatchEvent(new MessageEvent('message', { origin: 'https://oauth.telegram.org', source: f.contentWindow, data: JSON.stringify({ event: 'auth_user', auth_data: x.u }) }));
+}, 2500);
 var pending = sessionStorage.getItem('urx_search');
 if (pending) search(JSON.parse(pending));
 var prev = '', again = 0;
@@ -575,8 +592,11 @@ export default function App() {
     SecureStore.setItemAsync('tguser', t.name).then(() => toUi({ type: 'tguser', ...t })).catch(() => {});
   };
   const lastTg = useRef(0);
+  const tgBot = useRef('uzrailpass_bot');
+  const tgData = useRef(null);
   const saveTg = u => {
     if (!u || !u.id) return;
+    tgData.current = u;
     const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yo‘q)`;
     const photo = /^https:\/\/t\.me\/[^"'<>\s]+$/.test(u.photo_url || '') ? u.photo_url : '';
     pendingTg.current = { name, photo };
@@ -599,8 +619,8 @@ export default function App() {
     const origin = 'https://eticket.uzrailpass.uz';
     const q = `origin=${encodeURIComponent(origin)}&return_to=${encodeURIComponent(origin + '/uz/auth/login')}&request_access=write`;
     try {
-      const html = await (await fetch(`https://oauth.telegram.org/embed/uzrailpass_bot?${q}`, { headers: { 'User-Agent': UA, Referer: origin + '/' } })).text();
-      const id = (html.match(/TWidgetLogin\.init\(\s*['"][^'"]*['"]\s*,\s*(\d+)/) || html.match(/bot_id["'=:\s]+(\d+)/) || [])[1];
+      const html = await (await fetch(`https://oauth.telegram.org/embed/${tgBot.current}?${q}`, { headers: { 'User-Agent': UA, Referer: origin + '/' } })).text();
+      const id = (html.match(/TWidgetLogin\.init\(\s*['"][^'"]*['"]\s*,\s*(\d+)/) || html.match(/bot_id["'=:\s]+(\d+)/) || html.match(/data-bot-id="(\d+)"/) || html.match(/auth\?bot_id=(\d+)/) || [])[1];
       if (!id) throw new Error('bot_id');
       setTgAuth(`https://oauth.telegram.org/auth?bot_id=${id}&${q}`);
     } catch { Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
@@ -611,7 +631,7 @@ export default function App() {
     if (!url.startsWith('https://eticket.uzrailpass.uz/')) return true;
     if (url.includes('tgAuthResult=')) {
       tgFromUrl(url);
-      webs.current[0]?.injectJavaScript(`(function(){var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
+      webs.current[0]?.injectJavaScript(`(function(){var d=${JSON.stringify(tgData.current)};if(d)sessionStorage.setItem('urx_tg',JSON.stringify({t:Date.now(),n:0,u:d}));var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
     }
     setTgAuth(null);
     okSlots.current = []; tries.current = []; lastLogin.current = Date.now();
@@ -718,7 +738,7 @@ export default function App() {
       }
       webs.current[slot]?.injectJavaScript(`(function(){
         if (location.hostname !== 'eticket.uzrailpass.uz' || !window.__urxLogin) return;
-        var ready = document.querySelector('form.login__form, a.login-link') || location.pathname.indexOf('/auth') >= 0;
+        var ready = document.querySelector('input[type=password], a.login-link') || location.pathname.indexOf('/auth') >= 0;
         if (!ready && ${k} < 4) return;
         if (!ready && ${k} === 4) { location.href = '/uz/auth/login'; return; }
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'loginstart' }));
@@ -875,6 +895,7 @@ export default function App() {
     if (m.type === 'paystep' && payData.current?.slot === slot) payStep(m.step);
     if (m.type === 'pay') prices.current[slot] = m.info?.price;
     if (m.type === 'loginstart') clearInterval(loginTimer.current);
+    if (m.type === 'tgbot' && /^\w{3,32}$/.test(m.name)) tgBot.current = m.name;
     if (m.type === 'tguser') saveTg(m.user);
     if (m.type === 'auth') {
       toUi(m);
