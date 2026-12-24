@@ -15,9 +15,9 @@ async function init(env) {
   try { await env.DB.prepare('ALTER TABLE orders ADD COLUMN created INTEGER').run(); } catch (_) { /* already migrated */ }
 }
 const sameBot = env => !env.USER_BOT_TOKEN || env.USER_BOT_TOKEN.trim() === env.BOT_TOKEN.trim();
-// Admin bot webhookini o'rnatadi (tugmalar shu orqali keladi)
+// Admin bot webhookini o‘rnatadi (tugmalar shu orqali keladi)
 const hook = async (env, origin) => tg(env, 'setWebhook', { url: origin + '/telegram', secret_token: await secret(env), allowed_updates: ['callback_query', 'message'] });
-// Foydalanuvchi boti webhooki (bitta bot bo'lsa admin webhooki yetarli)
+// Foydalanuvchi boti webhooki (bitta bot bo‘lsa admin webhooki yetarli)
 const userHook = async (env, origin) => sameBot(env) ? hook(env, origin) : tg(env, 'setWebhook', { url: origin + '/userbot', secret_token: await secret(env), allowed_updates: ['message'] }, env.USER_BOT_TOKEN);
 const APP_PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEh/r499FOZRYhF8jfr4ii+H7oKH9KBhYFEkGYcJMbzAgNrSGr+in1BN0/Hlm5iB9G76yYE0QyZrHIfMy8xUO+kQ==';
 async function botInfo(env, token) {
@@ -26,6 +26,7 @@ async function botInfo(env, token) {
     return `@${me.result.username}\n   webhook: ${w.result.url || 'yo‘q'}${w.result.last_error_message ? '\n   oxirgi xato: ' + w.result.last_error_message : ''}`;
   } catch (e) { return 'xato: ' + e.message; }
 }
+let lastTest = 0;
 async function setup(env, origin) {
   if (!env.BOT_TOKEN || !env.CHAT_ID || !env.DB) return text('BOT_TOKEN, CHAT_ID yoki DB binding sozlanmagan.', 500);
   await init(env);
@@ -36,9 +37,16 @@ async function setup(env, origin) {
     row = await env.DB.prepare('SELECT pub FROM keys WHERE id = 1').first();
   }
   await hook(env, origin);
-  // Bitta bot ikkala vazifada bo'lsa, ikkinchi webhook birinchisini o'chirib yubormasin
+  // Bitta bot ikkala vazifada bo‘lsa, ikkinchi webhook birinchisini o‘chirib yubormasin
   if (!sameBot(env)) await userHook(env, origin);
-  return text(`Admin bot: ${await botInfo(env, env.BOT_TOKEN)}\n\nFoydalanuvchi boti: ${env.USER_BOT_TOKEN ? await botInfo(env, env.USER_BOT_TOKEN) : 'USER_BOT_TOKEN kiritilmagan'}\n\nIlova kaliti mosligi: ${row.pub === APP_PUB ? 'HA' : 'YO‘Q (obuna ilovada yoqilmaydi)'}\n\nOchiq kalit:\n${row.pub}\n`);
+  // CHAT_ID ga haqiqatan xabar yetishini tekshiradi (daqiqada bir marta)
+  let test = 'daqiqada bir marta yuboriladi, keyinroq qayta oching';
+  if (Date.now() - lastTest > 60000) {
+    lastTest = Date.now();
+    try { await tg(env, 'sendMessage', { chat_id: String(env.CHAT_ID).trim(), text: '🧪 Sinov: server admin botga xabar yubora oladi.' }); test = 'YUBORILDI (admin botni tekshiring)'; }
+    catch (e) { test = 'XATO: ' + e.message; }
+  }
+  return text(`Sinov xabari: ${test}\n\nAdmin bot: ${await botInfo(env, env.BOT_TOKEN)}\n\nFoydalanuvchi boti: ${env.USER_BOT_TOKEN ? await botInfo(env, env.USER_BOT_TOKEN) : 'USER_BOT_TOKEN kiritilmagan'}\n\nIlova kaliti mosligi: ${row.pub === APP_PUB ? 'HA' : 'YO‘Q (obuna ilovada yoqilmaydi)'}\n\nOchiq kalit:\n${row.pub}\n`);
 }
 async function sign(env, plan, dev) {
   const row = await env.DB.prepare('SELECT priv FROM keys WHERE id = 1').first();
@@ -170,6 +178,45 @@ async function report(env, m) {
     await toUser(env, m.key, html(`${message}\n${LINE}\n⏰ To‘lov uchun taxminan 12 daqiqa bor!\n💳 Ilovani oching va to‘lang 👉📲`), extra);
   } else throw new Error('Hisobot ma’lumoti yo‘q');
 }
+// Sovg‘a kodlari: admin botda /kod buyrug‘i bilan yaratiladi
+async function giftInit(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS gifts (code TEXT PRIMARY KEY, plan TEXT, uses INTEGER)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS gift_uses (code TEXT, dev TEXT, signed TEXT, PRIMARY KEY (code, dev))').run();
+}
+async function giftCommand(env, msg) {
+  if (!msg || String(msg.chat?.id) !== String(env.CHAT_ID).trim()) return false;
+  const [cmd, a, b, c] = String(msg.text || '').trim().split(/\s+/);
+  const name = String(cmd || '').split('@')[0];
+  if (name !== '/kod' && name !== '/bekor') return false;
+  const say = t => tg(env, 'sendMessage', { chat_id: env.CHAT_ID, text: t });
+  await giftInit(env);
+  if (name === '/bekor') {
+    const r = await env.DB.prepare('UPDATE gifts SET uses = 0 WHERE code = ?').bind(String(a || '').toUpperCase()).run();
+    await say(r.meta.changes ? '✅ Kod bekor qilindi' : '🔎 Bunday kod topilmadi');
+    return true;
+  }
+  const plan = String(a || '').toLowerCase(), uses = Number(b || 1);
+  const code = c ? c.toUpperCase() : 'CB-' + crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase();
+  if (!PRICE[plan] || !Number.isInteger(uses) || uses < 1 || uses > 100 || !/^[A-Z0-9-]{8,32}$/.test(code)) {
+    await say('Namuna:\n/kod pro — 1 kishilik Pro kod\n/kod plus 5 — 5 kishilik Plus kod\n/kod pro 3 DOSTLAR2027 — o‘zingiz tanlagan kod (kamida 8 belgi)\n/bekor KOD — kodni to‘xtatish');
+    return true;
+  }
+  const r = await env.DB.prepare('INSERT OR IGNORE INTO gifts (code, plan, uses) VALUES (?, ?, ?)').bind(code, plan, uses).run();
+  await say(r.meta.changes ? `🎁 Kod: ${code}\n⭐ Tarif: ${plan === 'pro' ? 'Pro' : 'Plus'}\n👥 ${uses} ta telefon uchun` : '⚠️ Bu kod allaqachon bor. Boshqasini tanlang.');
+  return true;
+}
+async function redeem(env, m) {
+  const code = String(m.code || '').toUpperCase(), dev = String(m.dev || '');
+  if (!/^[A-Z0-9-]{8,32}$/.test(code) || !/^[A-Z2-9]{8}$/.test(dev)) throw new Error('Kod noto‘g‘ri.');
+  await giftInit(env);
+  const old = await env.DB.prepare('SELECT signed FROM gift_uses WHERE code = ? AND dev = ?').bind(code, dev).first();
+  if (old) return { code: old.signed };
+  const g = await env.DB.prepare('UPDATE gifts SET uses = uses - 1 WHERE code = ? AND uses > 0 RETURNING plan').bind(code).first();
+  if (!g) throw new Error('Kod noto‘g‘ri yoki limiti tugagan.');
+  const signed = await sign(env, g.plan, dev);
+  await env.DB.prepare('INSERT OR IGNORE INTO gift_uses (code, dev, signed) VALUES (?, ?, ?)').bind(code, dev, signed).run();
+  return { code: signed };
+}
 const limits = new Map();
 function limited(ip) { const now = Date.now(), item = limits.get(ip); if (!item || now - item.start > 60000) { limits.set(ip, { start: now, count: 1 }); return false; } item.count++; return item.count > 30; }
 export default {
@@ -186,11 +233,12 @@ export default {
         if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secret(env)) return text('', 403);
         const u = await req.json();
         try { await button(env, u.callback_query); }
-        catch (e) { // xato sababi adminga ko'rinsin
+        catch (e) { // xato sababi adminga ko‘rinsin
           await tg(env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id, text: ('Xato: ' + e.message).slice(0, 190), show_alert: true }).catch(() => {});
         }
         if (sameBot(env) && env.USER_BOT_TOKEN && u.message?.text?.startsWith('/start')) await userBot(env, u.message);
-        await adminReply(env, u.message); return text('ok');
+        if (!(await giftCommand(env, u.message))) await adminReply(env, u.message);
+        return text('ok');
       }
       if (pathname === '/userbot') {
         if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secret(env)) return text('', 403);
@@ -207,10 +255,11 @@ export default {
       if (pathname === '/notify') { await watchNotice(env, m); return json({ ok: true }); }
       if (pathname === '/ticket') { await ticket(env, m); return json({ ok: true }); }
       if (pathname === '/order') {
-        // Webhook uzilgan bo'lsa, o'zi qayta ulanadi
+        // Webhook uzilgan bo‘lsa, o‘zi qayta ulanadi
         await init(env); await hook(env, origin).catch(() => {});
         return json(await order(env, m));
       }
+      if (pathname === '/redeem') return json(await redeem(env, m));
       if (pathname === '/status') {
         if (!/^[a-f0-9]{32}$/.test(String(m.id || ''))) return json({ status: 'none' });
         const o = await env.DB.prepare('SELECT status, code FROM orders WHERE id = ?').bind(String(m.id)).first(); return json(o || { status: 'none' });

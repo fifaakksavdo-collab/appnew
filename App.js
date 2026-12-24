@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking } from 'react-native';
+import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState } from 'react-native';
+import * as NavBar from 'expo-navigation-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -37,7 +38,7 @@ Notifications.setNotificationHandler({ handleNotification: async () => ({ should
 Notifications.setNotificationChannelAsync('chipta', { name: 'Chipta xabarlari', importance: Notifications.AndroidImportance.MAX, lightColor: '#1668E8' }).catch(() => {});
 const heading = t => t.startsWith('Joy band') ? '🎉 Joy band qilindi!' : /daqiqa qoldi|vaqti tugadi/.test(t) ? '⏰ To‘lov vaqti' : /kirib bo‘lmadi|bajarilmadi/.test(t) ? '⚠️ Diqqat' : t.includes('PDF') ? '🎫 Chiptangiz tayyor' : '🚆 ChiptaBron';
 const notify = body => Notifications.scheduleNotificationAsync({ content: { title: heading(body), body, color: '#1668E8' }, trigger: { channelId: 'chipta' } }).catch(() => {});
-// Telegram orqali kirgan foydalanuvchi: admin bog'lanishi uchun xabarlarga qo'shiladi
+// Telegram orqali kirgan foydalanuvchi: admin bog‘lanishi uchun xabarlarga qo‘shiladi
 const tgContact = () => SecureStore.getItemAsync('tguser').catch(() => null);
 const report = async m => fetch(SERVER + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg: await tgContact() }) }).catch(() => {});
 const SITE = 'https://eticket.uzrailpass.uz/uz/home';
@@ -231,7 +232,7 @@ const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Jav
 // Sayt login so‘rayapti, demak eski token yaroqsiz: tozalab, qaytadan kiriladi
 const loginScript = (u, p) => `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
-[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
+[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ var t = (String(s.getItem(k)).match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./) || [])[0]; if (k.indexOf('urx') === 0 || !t) return; try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; if (x && x * 1000 < Date.now()) s.removeItem(k) } catch (e) {} }) });
 ${LOGIN}
 window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
 })(); true;`;
@@ -250,6 +251,13 @@ syncRun(${JSON.stringify(list)});
 export default function App() {
   useKeepAwake();
   useEffect(() => { checkUpdate(); }, []);
+  // To‘liq ekran: pastki tizim paneli yashiriladi, ilovaga qaytganda qayta qo‘llanadi
+  useEffect(() => {
+    const full = () => { try { if (NavBar.NavigationBar?.setHidden) NavBar.NavigationBar.setHidden(true); else NavBar.setVisibilityAsync?.('hidden')?.catch(() => {}); } catch {} StatusBar.setHidden(true); };
+    full();
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') full(); });
+    return () => sub.remove();
+  }, []);
   const webs = useRef([]);
   const shown = useRef(0);
   const [view, setView] = useState(0);
@@ -395,6 +403,7 @@ export default function App() {
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
     if (m.a === 'report') report(m.data || m);
+    if (m.a === 'redeem') api('/redeem', { code: m.code, dev: m.dev }).then(r => toUi({ type: 'redeem', code: r.code, error: r.error })).catch(() => toUi({ type: 'redeem' }));
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') active.current[m.slot] = !!m.cfg.on;
     if (m.a === 'apply') { cfgs.current[m.slot] = m; fails.current[m.slot] = 0; applyCfg(m); }
@@ -592,8 +601,8 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: night ? '#0C1022' : '#F3F5FF' }}>
-        <StatusBar barStyle={night ? 'light-content' : 'dark-content'} backgroundColor={night ? '#0C1022' : '#F3F5FF'} />
+      <SafeAreaView edges={[]} style={{ flex: 1, backgroundColor: night ? '#0C1022' : '#F3F5FF' }}>
+        <StatusBar hidden barStyle={night ? 'light-content' : 'dark-content'} backgroundColor={night ? '#0C1022' : '#F3F5FF'} />
         <View style={{ flex: 1 }}>
           {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}

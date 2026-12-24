@@ -146,7 +146,7 @@ function GM_setValue(k, v) {
   $('ur_auto').checked = cfg.auto;
   $('ur_berth').value = cfg.berth;
   $('ur_near').checked = cfg.near;
-  // JSHSHIR kengaytmaning o'z xotirasida saqlanadi (sayt localStorage'ida emas)
+  // JSHSHIR kengaytmaning o‘z xotirasida saqlanadi (sayt localStorage'ida emas)
   cfg.pins = '';
   function drawPins() {
     var box = $('ur_pinbox'), vals = cfg.pins.split(',');
@@ -165,7 +165,7 @@ function GM_setValue(k, v) {
     try { chrome.storage.local.set({ pins: cfg.pins }); } catch (e) { /* ignore */ }
     resetDisc(); st.finished = false;
   }
-  // Yangi oynada maydonlar bo'sh ochiladi; shu oynada sahifa yangilansa, saqlanib qoladi
+  // Yangi oynada maydonlar bo‘sh ochiladi; shu oynada sahifa yangilansa, saqlanib qoladi
   var again = false;
   try { again = !!sessionStorage.getItem('urx_open'); sessionStorage.setItem('urx_open', '1'); } catch (e) { /* ignore */ }
   try {
@@ -189,7 +189,7 @@ function GM_setValue(k, v) {
     try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (err2) { /* ignore */ }
   }
   document.addEventListener('click', unlockAudio, true);
-  // Saytda toʻlov bekor qilinsa (tasdiq oynasi yopilgach) ilovaga qaytamiz
+  // Saytda to‘lov bekor qilinsa (tasdiq oynasi yopilgach) ilovaga qaytamiz
   var cancelT = null;
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest && e.target.closest('button,a,[role="button"],label');
@@ -222,14 +222,14 @@ function GM_setValue(k, v) {
   }
   function send(m) { try { chrome.runtime.sendMessage(m); } catch (e) { /* ignore */ } }
   function payAlert() {
-    // Bron boʻldi: shu oynadagi kuzatuv va avtomatika toʻliq oʻchadi
+    // Bron bo‘ldi: shu oynadagi kuzatuv va avtomatika to‘liq o‘chadi
     ['on', 'watch', 'auto'].forEach(function (k) { cfg[k] = false; GM_setValue(k, false); });
     var t = '';
     try { t = sessionStorage.getItem('urx_train') || ''; } catch (e) { /* ignore */ }
     var all = t + '\n' + textOf(document.body);
     var pick = function (re) { return (all.match(re) || [])[0] || ''; };
     var x = st.info || {};
-    // Bron vaqti: joy/poyezd koʻringan paytdan toʻlov bosqichigacha
+    // Bron vaqti: joy/poyezd ko‘ringan paytdan to‘lov bosqichigacha
     var secs = '';
     try {
       var found = +sessionStorage.getItem('urx_foundAt') || 0, seat = +sessionStorage.getItem('urx_seatAt') || 0;
@@ -388,7 +388,7 @@ function GM_setValue(k, v) {
       return !panel.contains(e) && visible(e) && st.clicked.indexOf(e) < 0 && chain(e, cfg.depth) === cfg.sig;
     });
   }
-  // Sxemadagi bosiladigan raqamli joylar (o'rgatish shart emas)
+  // Sxemadagi bosiladigan raqamli joylar (o‘rgatish shart emas)
   function autoSeats() {
     var wg = wagons().map(function (w) { return w.el; });
     return [].slice.call(document.querySelectorAll('button,div,span,a,li,td,text,tspan,p')).filter(function (e) {
@@ -444,13 +444,13 @@ function GM_setValue(k, v) {
     return m ? +m[1] : null;
   }
   function carNo(card) { return card ? parseCar(textOf(card)) : null; }
-  // Ochiq vagon raqami joy tanlanayotganda eslab qolinadi: keyingi sahifalarda u koʻrinmaydi
+  // Ochiq vagon raqami joy tanlanayotganda eslab qolinadi: keyingi sahifalarda u ko‘rinmaydi
   function rememberCar() {
     var n = current().n || (st.car !== null ? carNo(carList()[st.car]) : null);
     if (n) try { sessionStorage.setItem('urx_car', n); } catch (e) { /* ignore */ }
   }
   function savedCar() { try { return +sessionStorage.getItem('urx_car') || null; } catch (e) { return null; } }
-  // Saytda ekonom/biznes/VIP alohida yozilmaydi: hammasi "O'rindiqli", farqi narxda
+  // Saytda ekonom/biznes/VIP alohida yozilmaydi: hammasi "O‘rindiqli", farqi narxda
   var SEATED = ['ekonom', 'biznes', 'vip'];
   function priceOf(card) {
     var pr = textOf(card).match(/(\d{1,3}(?:[ \u00a0,.]\d{3})+|\d{4,})\s*(so.?m|sum|uzs|сум)/i);
@@ -463,7 +463,7 @@ function GM_setValue(k, v) {
     var lv = carList().map(priceOf).filter(function (p, i, a) { return p && a.indexOf(p) === i; })
       .sort(function (a, b) { return a - b; });
     if (lv.length > 1) return priceOf(card) === lv[cfg.cls === 'ekonom' ? 0 : cfg.cls === 'biznes' ? 1 : lv.length - 1];
-    // Bitta narx bo'lsa, kodga qaraladi: 2... = ekonom, 1... = yuqori sinf
+    // Bitta narx bo‘lsa, kodga qaraladi: 2... = ekonom, 1... = yuqori sinf
     return cur.code.charAt(0) === (cfg.cls === 'ekonom' ? '2' : '1');
   }
   function carOk(card) {
@@ -480,19 +480,19 @@ function GM_setValue(k, v) {
       return !e.closest('.cars__card') && typesIn(e.textContent.split(':')[0]).indexOf(type) >= 0;
     })[0];
   }
-  // Kartadagi bo'sh joylar soni yetarlimi (soni yozilmagan bo'lsa, ochib tekshiriladi)
+  // Kartadagi bo‘sh joylar soni yetarlimi (soni yozilmagan bo‘lsa, ochib tekshiriladi)
   function hasRoom(card) {
     var m = textOf(card).replace(/[\s\S]*vagon/i, '').match(/(\d+)\s*(?:ta\s*)?(?:bo.sh\s*)?joy/i);
     return carOk(card) && (!m || +m[1] >= (st.splitNow ? 1 : cfg.n));
   }
-  // Bu poyezdda mos joy yo'q: ro'yxatga qaytib, boshqa poyezdni kutamiz
+  // Bu poyezdda mos joy yo‘q: ro‘yxatga qaytib, boshqa poyezdni kutamiz
   function canSplit() {
     var off = false;
     try { off = !!sessionStorage.getItem('urx_nosplit'); } catch (e) { /* ignore */ }
     return cfg.split && cfg.n > 1 && !off;
   }
   function giveUp(text) {
-    // Avval bitta vagondan qidiriladi; topilmasa, ruxsat bo'lsa vagonlarga bo'linadi
+    // Avval bitta vagondan qidiriladi; topilmasa, ruxsat bo‘lsa vagonlarga bo‘linadi
     if (canSplit() && !st.splitNow) {
       st.splitNow = true; st.triedCars = []; st.car = null; st.noCar = 0; st.waitUntil = Date.now() + 500;
       say('Turli vagonlardan yig\u2018ilmoqda...');
@@ -589,14 +589,14 @@ function GM_setValue(k, v) {
       while (g.parentElement && g.parentElement.localName === 'g' && g.parentElement.textContent.trim() === n) g = g.parentElement;
       map[n] = { id: n, g: g, t: t };
     });
-    // 3-usul: sxema oddiy HTML elementlardan chizilgan bo'lsa
+    // 3-usul: sxema oddiy HTML elementlardan chizilgan bo‘lsa
     if (!Object.keys(map).length) autoSeats().forEach(function (e) {
       var n = e.textContent.trim();
       map[n] = { id: n, g: e.parentElement.textContent.trim() === n ? e.parentElement : e, t: e };
     });
     return Object.keys(map).map(function (k) { return map[k]; });
   }
-  // Joyning ko'rinishi: bosilgandan keyin o'zgarsa, tanlangan hisoblanadi
+  // Joyning ko‘rinishi: bosilgandan keyin o‘zgarsa, tanlangan hisoblanadi
   function look(seat) {
     return [seat.g].concat([].slice.call(seat.g.querySelectorAll('*'))).map(function (e) {
       var c = getComputedStyle(e);
@@ -609,7 +609,7 @@ function GM_setValue(k, v) {
     });
   }
   var BUSY = /disabled|busy|occupied|sold|reserved|unavailable/i;
-  // Band joy kulrangroq, bo'sh joy oppoq: joy shaklining rangiga qaraymiz
+  // Band joy kulrangroq, bo‘sh joy oppoq: joy shaklining rangiga qaraymiz
   function someColor(seat, test) {
     return [seat.g].concat([].slice.call(seat.g.querySelectorAll('rect,path,polygon,circle,div,span'))).some(function (e) {
       var c = getComputedStyle(e);
@@ -636,7 +636,7 @@ function GM_setValue(k, v) {
     return someColor(seat, function (r, g, b) { return b >= 120 && b - r >= 40 && b >= g; });
   }
   // Keyingi joyni tanlaydi. Muhimlik tartibi: yonma-yon, pastki/yuqori, chetki emas.
-  // Kupe va plaskartda toq raqam pastki, juft raqam yuqori; 4 ta joy bitta bo'lim.
+  // Kupe va plaskartda toq raqam pastki, juft raqam yuqori; 4 ta joy bitta bo‘lim.
   function chooseSeat(free, sel, need, last, berth, near) {
     var bad = function (n) { return berth === 'low' ? n % 2 === 0 : berth === 'up' ? n % 2 === 1 : false; };
     var edge = function (n) { return n <= 2 || n >= last - 1; };
@@ -710,12 +710,12 @@ function GM_setValue(k, v) {
     var free = all.filter(function (x) {
       return !has(x, BUSY) && st.badSeats.indexOf(x.id) < 0 && sel.indexOf(x) < 0;
     });
-    // Hamma joy "kulrang" chiqsa, rang belgisi ishonchsiz: bosib tekshirishga o'tamiz
-    // Plaskart, kupe va SV: ko'k = bo'sh. Boshqa vagonlar: oppoq = bo'sh, kulrang oq = band
+    // Hamma joy "kulrang" chiqsa, rang belgisi ishonchsiz: bosib tekshirishga o‘tamiz
+    // Plaskart, kupe va SV: ko‘k = bo‘sh. Boshqa vagonlar: oppoq = bo‘sh, kulrang oq = band
     var type = current().type || cfg.cls;
     var blueFree = type ? (type === 'kupe' || type === 'plaskart' || type === 'sv') : all.some(isBlue);
     var colored = free.filter(function (x) { return blueFree ? isBlue(x) : !isGrey(x); });
-    // Rang bo'yicha joy yetmasa, qolganlari ham bosib tekshiriladi (band joy tanlanmaydi)
+    // Rang bo‘yicha joy yetmasa, qolganlari ham bosib tekshiriladi (band joy tanlanmaydi)
     if (colored.length + sel.length + kept >= cfg.n || (st.splitNow && colored.length)) free = colored;
     else free = all.filter(function (x) { return st.badSeats.indexOf(x.id) < 0 && sel.indexOf(x) < 0; });
     if (free.length && (st.splitNow || free.length + sel.length + kept >= cfg.n)) {
@@ -727,7 +727,7 @@ function GM_setValue(k, v) {
       say(p.id + '-joy tanlanmoqda (' + sel.length + '/' + cfg.n + ')');
       return false;
     }
-    // Bu vagonda yetarli joy yo'q: boshqa vagon. Bo'linayotganda tanlanganlar qoladi
+    // Bu vagonda yetarli joy yo‘q: boshqa vagon. Bo‘linayotganda tanlanganlar qoladi
     if (st.splitNow) {
       if (sel.length) {
         var no = current().n;
@@ -805,7 +805,7 @@ function GM_setValue(k, v) {
     else { st.tried = {}; st.clicked = []; say('Bo\u2018sh joy yo\u2018q, qayta tekshiryapman... (' + st.done + '/' + cfg.n + ')'); }
   }
 
-  // Yo'lovchilar tartibidagi JSHSHIRlar. Bo'sh o'rin = shu yo'lovchiga chegirma so'ralmaydi.
+  // Yo‘lovchilar tartibidagi JSHSHIRlar. Bo‘sh o‘rin = shu yo‘lovchiga chegirma so‘ralmaydi.
   function pinList() {
     return (cfg.pins || '').split(/[,;]/).map(function (s) { return s.replace(/\s/g, ''); });
   }
@@ -820,7 +820,7 @@ function GM_setValue(k, v) {
     say('\u26A0 ' + text + '. Band qilinmadi, tekshirib o\u2018zingiz davom eting');
     notify(text, 4);
   }
-  // true qaytsa, barcha so'ralgan chegirmalar tasdiqlangan
+  // true qaytsa, barcha so‘ralgan chegirmalar tasdiqlangan
   function discountTick(total) {
     var pins = pinList(), now = Date.now();
     while (st.dk < total && !pins[st.dk]) { st.dk++; st.ds = 0; }
@@ -879,7 +879,7 @@ function GM_setValue(k, v) {
   function norm(t) {
     return (t || '').toUpperCase().replace(/['`\u2018\u2019\u02BB\u02BC]/g, '').replace(/\s+/g, ' ').trim();
   }
-  // Yozilgan ismning har bir so'zi variantdagi BUTUN so'zga teng bo'lishi kerak (tartibi muhim emas)
+  // Yozilgan ismning har bir so‘zi variantdagi BUTUN so‘zga teng bo‘lishi kerak (tartibi muhim emas)
   function words(t) { return norm(t).split(/[^A-Z0-9\u0400-\u04FF]+/).filter(Boolean); }
   function nameFits(option, name) {
     var o = words(option), w = words(name);
@@ -898,7 +898,7 @@ function GM_setValue(k, v) {
   }
 
   /*FILL*/
-  // Ilovada kiritilgan maʼlumot bilan yoʻlovchi formasini toʻgʻridan-toʻgʻri toʻldirish
+  // Ilovada kiritilgan maʼlumot bilan yo‘lovchi formasini to‘g‘ridan-to‘g‘ri to‘ldirish
   function fieldKey(el, block) {
     var box = el, up = el.parentElement, lv = 0;
     while (up && up !== block && lv++ < 4 && up.querySelectorAll('input,select,ng-select').length === 1) { box = up; up = up.parentElement; }
@@ -910,16 +910,17 @@ function GM_setValue(k, v) {
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
     ['input', 'change', 'blur'].forEach(function (n) { el.dispatchEvent(new Event(n, { bubbles: true })); });
   }
-  // true: hamma maydon toʻldirildi; aks holda yetishmayotganlar roʻyxati
+  // true: hamma maydon to‘ldirildi; aks holda yetishmayotganlar ro‘yxati
   function fillForm(block, p) {
     var all = [].slice.call(block.querySelectorAll('input,select')).map(function (e) { return { e: e, k: fieldKey(e, block) }; });
     var text = all.filter(function (f) { return !/^(radio|checkbox|hidden)$/.test(f.e.type) && f.e.tagName === 'INPUT' && !f.e.closest('ng-select'); });
     var find = function (re, not) { var f = text.filter(function (x) { return re.test(x.k) && !(not && not.test(x.k)); })[0]; return f && f.e; };
     var d = p.birth.split('-'), dmy = d[2] + '.' + d[1] + '.' + d[0];
-    var last = block.querySelector('input[placeholder="Familiya"]') || find(/FAMILIYA|SURNAME|LASTNAME/);
+    var slash = d[2] + '/' + d[1] + '/' + d[0];
+    var last = block.querySelector('input[placeholder^="Familiya"]') || find(/FAMILIYA|SURNAME|LASTNAME/);
     var first = find(/(^| )ISM|FIRSTNAME|(^| )NAME( |$)/, /FAMILIYA|OTA|SHARIF|SURNAME|LASTNAME/);
     var birth = find(/TUGILGAN|BIRTH|(^| )DOB( |$)/);
-    var doc = block.querySelector('input[formcontrolname="doc"]');
+    var doc = block.querySelector('input[formcontrolname="doc"],input[placeholder^="Seriya va raqam"]');
     var serie = null;
     if (!doc) {
       serie = find(/SERI/, /RAQAM|NUMBER/);
@@ -934,7 +935,7 @@ function GM_setValue(k, v) {
     var eq = function (a) { return function (v) { return norm(v) === norm(a); }; };
     put(last, p.last, eq(p.last), 'familiya');
     put(first, p.first, eq(p.first), 'ism');
-    put(birth, birth && birth.type === 'date' ? p.birth : dmy, function (v) { var n = v.replace(/\D/g, ''); return n === d[2] + d[1] + d[0] || n === d[0] + d[1] + d[2]; }, 'tugʻilgan sana');
+    put(birth, birth && birth.type === 'date' ? p.birth : birth && (birth.value + birth.placeholder).indexOf('/') >= 0 ? slash : dmy, function (v) { var n = v.replace(/\D/g, ''); return n === d[2] + d[1] + d[0] || n === d[0] + d[1] + d[2]; }, 'tug‘ilgan sana');
     var m = serie && p.doc.match(/^([A-Z-]+)(\d+)$/);
     var num = m ? m[2] : p.doc;
     if (serie) put(serie, m ? m[1] : '', eq(m ? m[1] : ''), 'pasport seriyasi');
@@ -943,7 +944,7 @@ function GM_setValue(k, v) {
     var sex = p.sex === 'F' ? /^(AYOL|АЁЛ|ЖЕНСКИЙ|ЖЕНЩИНА|ЖЕН|FEMALE)$/ : /^(ERKAK|ЭРКАК|МУЖСКОЙ|МУЖЧИНА|МУЖ|MALE)$/;
     var val = p.sex === 'F' ? /^(F|FEMALE|AYOL|W)$/i : /^(M|MALE|ERKAK)$/i;
     var q = function (s) { return [].slice.call(block.querySelectorAll(s)); };
-    // eng ichki mos element (roʻyxatda oxirgisi) bosiladi
+    // eng ichki mos element (ro‘yxatda oxirgisi) bosiladi
     var opt = q('label,button,a,li,div,span,[role="radio"],mat-radio-button').filter(function (l) { return sex.test(norm(l.textContent)); }).pop();
     var radio = q('input[type="radio"]').filter(function (r) { return val.test(r.value) || val.test(r.id); })[0];
     if (opt) {
@@ -959,7 +960,32 @@ function GM_setValue(k, v) {
       var o = [].slice.call(f.e.options).filter(function (x) { return sex.test(norm(x.textContent)); })[0];
       if (o && f.e.value !== o.value) setValue(f.e, o.value);
     });
+    if (p.reg && !pickRegion(block, p.reg)) missing.push('viloyat');
     return missing.length ? missing : true;
+  }
+  // “Hujjat berilgan viloyat” ro‘yxati: ochiladi, so‘ng mos band bosiladi
+  function regKey(t) { var n = norm(t); return n.split(' ')[0] + (/^TOSHKENT/.test(n) && /SHAH| SH( |\.|$)/.test(n) ? '-SH' : ''); }
+  function pickRegion(block, reg) {
+    var want = regKey(reg), labels = [].slice.call(block.querySelectorAll('label,span,div,p,mat-label')).filter(function (e) { return /BERILGAN VILOYAT/.test(norm(e.textContent)) && norm(e.textContent).length < 90; });
+    var box = labels.pop(), list = 'select,ng-select,mat-select,[role="combobox"],.dropdown-toggle';
+    while (box && box !== block && !box.querySelector(list)) box = box.parentElement;
+    var el = box && box.querySelector(list);
+    if (!el) return false;
+    if (el.tagName === 'SELECT') {
+      var o = [].slice.call(el.options).filter(function (x) { return regKey(x.textContent) === want; })[0];
+      if (o && el.value !== o.value) setValue(el, o.value);
+      return !!o;
+    }
+    var shown = el.querySelector('.ng-value-label,.mat-select-value-text,.mat-mdc-select-value-text') || el;
+    if (regKey(shown.value || shown.textContent) === want) return true;
+    var item = [].slice.call(document.querySelectorAll('.ng-option,mat-option,[role="option"],.dropdown-item,.dropdown-menu li')).filter(function (x) { return visible(x) && regKey(x.textContent) === want; })[0];
+    if (item) { item.click(); return false; }
+    if (Date.now() - (+el.getAttribute('data-urx') || 0) > 1200) {
+      el.setAttribute('data-urx', Date.now());
+      var t = el.querySelector('.ng-select-container,.mat-select-trigger,.mat-mdc-select-trigger,input') || el;
+      t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); t.click();
+    }
+    return false;
   }
 
   /*ENDFILL*/
@@ -974,28 +1000,29 @@ function syncRun(list) {
   var iv = setInterval(function () {
     if (k >= list.length) { clearInterval(iv); post({ type: 'syncdone' }); return; }
     var p = list[k], now = Date.now();
-    var fam = all('input[placeholder="Familiya"]')[0] || all('input[formcontrolname="doc"]')[0];
+    var fam = all('input[placeholder^="Familiya"]')[0] || all('input[formcontrolname="doc"]')[0] || all('input[placeholder^="Seriya va raqam"]')[0];
     if (location.href.indexOf('/auth') >= 0 || all('form.login__form')[0] || all('a.login-link')[0]) {
-      if (now - t0 > 6000) { clearInterval(iv); post({ type: 'syncauth' }); }
+      if (now - t0 > 6000) { clearInterval(iv); if (now - (+sessionStorage.getItem('urx_reauth') || 0) > 60000) { sessionStorage.setItem('urx_reauth', now); location.href = PASSENGERS_URL; } else post({ type: 'syncauth' }); }
       return;
     }
     if (now - t0 > 25000) {
       var seen = all('input,button').map(function (e) { return e.getAttribute('placeholder') || e.getAttribute('formcontrolname') || e.textContent.trim(); }).filter(Boolean).slice(0, 14).join(', ');
-      return next(false, (sent ? 'Saqlanganini tasdiqlab boʻlmadi. ' : 'Forma topilmadi yoki toʻlmadi. ') + (miss ? 'Toʻlmagan: ' + miss + '. ' : '') + 'Sahifada: ' + seen);
+      return next(false, (sent ? 'Saqlanganini tasdiqlab bo‘lmadi. ' : 'Forma topilmadi yoki to‘lmadi. ') + (miss ? 'To‘lmagan: ' + miss + '. ' : '') + 'Sahifada: ' + seen);
     }
     var adding = location.pathname.indexOf('/cabinet/new-passenger') >= 0;
-    // Saqlangandan keyin forma yopilmasa, roʻyxatdan tekshiramiz (koʻpi bilan 2 marta)
+    // Saqlangandan keyin forma yopilmasa, ro‘yxatdan tekshiramiz (ko‘pi bilan 2 marta)
     if (adding && sent && now - sent > 4000) {
       var key = 'urx_try_' + p.doc, c = +sessionStorage.getItem(key) || 0;
-      if (c >= 2) return next(false, 'Sayt yoʻlovchini saqlamadi. Maʼlumotlarni tekshiring.');
+      if (c >= 2) return next(false, 'Sayt yo‘lovchini saqlamadi. Maʼlumotlarni tekshiring.');
       sessionStorage.setItem(key, c + 1); location.href = PASSENGERS_URL; return;
     }
     if (!adding && location.pathname.indexOf('/cabinet/passengers') < 0) { if (now - t0 > 1000) location.href = PASSENGERS_URL; return; }
     var table = all('.added-passengers')[0];
     var found = table && all('tr', table).some(function (r) { return r.textContent.replace(/\s/g, '').toUpperCase().indexOf(p.doc) >= 0; });
-    if (found) return next(true, '');
+    // Jadval boshqacha chizilsa ham: saqlagandan keyin forma yopilib, hujjat raqami sahifada ko‘rinsa
+    if (found || (!fam && !adding && document.body.textContent.replace(/\s/g, '').toUpperCase().indexOf(p.doc) >= 0)) return next(true, '');
     if (sent) return;
-    // Jadval boʻlib-boʻlib chiziladi: takror qoʻshmaslik uchun barqarorlashishini kutamiz
+    // Jadval bo‘lib-bo‘lib chiziladi: takror qo‘shmaslik uchun barqarorlashishini kutamiz
     var n = table ? all('tr', table).length : 0;
     if (n !== rows) { rows = n; stable = now; }
     if (!adding && !table && now - t0 < 3000) return;
@@ -1014,7 +1041,7 @@ function syncRun(list) {
   }, 150);
 }
   /*ENDSYNC*/
-  // Avval saqlangan yoʻlovchilardan tanlanadi (tez), u yerda boʻlmasa forma toʻldiriladi
+  // Avval saqlangan yo‘lovchilardan tanlanadi (tez), u yerda bo‘lmasa forma to‘ldiriladi
   function nextPax() { st.pk++; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.fillAt = 0; }
   function ownTick(block, p, now) {
     var who = (st.pk + 1) + '-yo\u2018lovchi';
@@ -1038,14 +1065,14 @@ function syncRun(list) {
       var exact = found.filter(function (o) { return o.textContent.replace(/\s/g, '').toUpperCase().indexOf(num) >= 0; });
       var pick = exact[0] || (found.length === 1 ? found[0] : null);
       if (pick) { fire(pick, 2); st.pickedAt = now; say(who + ' saqlanganlardan tanlandi'); return; }
-      // Roʻyxat ochilgan, lekin bu odam yoʻq (yoki roʻyxat boʻsh): formaga oʻtiladi
+      // Ro‘yxat ochilgan, lekin bu odam yo‘q (yoki ro‘yxat bo‘sh): formaga o‘tiladi
       if (now - st.startAt > (opts.length ? 500 : 1000)) { st.how = 'form'; return; }
       if (!opts.length && now - (st.openAt || 0) > 300) { st.openAt = now; fire(select.querySelector('.ng-select-container') || select, 2); }
       return;
     }
     var res = fillForm(block, p);
     if (res === true) {
-      // Sayt taklif qilsa, keyingi safar roʻyxatdan tanlash uchun saqlab qoʻyiladi
+      // Sayt taklif qilsa, keyingi safar ro‘yxatdan tanlash uchun saqlab qo‘yiladi
       var save = [].slice.call(block.querySelectorAll('label')).filter(function (l) { return /SAQLA|ESLAB QOL|СОХРАНИТЬ/.test(norm(l.textContent)); })[0];
       var box = save && (save.querySelector('input[type=checkbox]') || (save.htmlFor && document.getElementById(save.htmlFor)));
       if (box && !box.checked) box.click();
@@ -1066,7 +1093,7 @@ function syncRun(list) {
     if (!blocks.length) { say('Yo\u2018lovchi formasi kutilmoqda...'); return; }
     var total = Math.min(blocks.length, cfg.n), now = Date.now();
     var own = cfg.pax && cfg.pax.length;
-    // Sayt turli vagondagi joylarni bitta buyurtmaga qo'shmasa, formalar kam chiqadi
+    // Sayt turli vagondagi joylarni bitta buyurtmaga qo‘shmasa, formalar kam chiqadi
     if ((st.usedSplit || []).length && blocks.length < cfg.n) {
       if (!st.shortAt) st.shortAt = now;
       if (now - st.shortAt > 8000) {
@@ -1187,7 +1214,7 @@ function syncRun(list) {
       var id = txt.replace(/\s+/g, ' ').slice(0, 60);
       if (st.skip[id] > now) continue;
       if (!cfg.auto) {
-        // Faqat xabar beradi; ro'yxat o'zgarmasligi uchun yangilamaydi
+        // Faqat xabar beradi; ro‘yxat o‘zgarmasligi uchun yangilamaydi
         say('Mos poyezd chiqdi. Narxini ko\u2018rib, o\u2018zingiz tanlang');
         if (!st.told) { st.told = true; notify('Mos poyezd chiqdi, o\u2018zingiz tanlang', 5); }
         return;
@@ -1202,7 +1229,7 @@ function syncRun(list) {
       return;
     }
     st.told = false;
-    // 6 soniyadan keyin poyezdlar ro'yxati ko'rinsa muvaffaqiyatli, aks holda xatolik
+    // 6 soniyadan keyin poyezdlar ro‘yxati ko‘rinsa muvaffaqiyatli, aks holda xatolik
     if (st.chk && now - st.chk >= 6000) { st.chk = 0; send({ type: 'check', phase: 'end', ok: btns.length > 0 }); }
     var ref = cfg.ref * 1000;
     if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
@@ -1217,7 +1244,7 @@ function syncRun(list) {
     }
   }
 
-  // "Buyurtmani rasmiylashtirish" oynasi: Shaxsiy karta, oferta, "... so'm to'lash"
+  // "Buyurtmani rasmiylashtirish" oynasi: Shaxsiy karta, oferta, "... so‘m to‘lash"
   function checkoutTick(now) {
     var open = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
     if (!open) return false;
@@ -1332,7 +1359,7 @@ function syncRun(list) {
     if (step === 'pass') passengerTick(); else seatTick();
   }
   var lastTick = 0, watchOn = null, watchAt = 0, progKey = '', progAt = 0;
-  // Qadam 60 soniya siljimasa, poyezdlar ro'yxatiga qaytib kuzatuvni davom ettiradi
+  // Qadam 60 soniya siljimasa, poyezdlar ro‘yxatiga qaytib kuzatuvni davom ettiradi
   function unstick(now) {
     var href = location.href;
     if (href.indexOf('trains-page') >= 0) { try { sessionStorage.setItem('urx_trainsUrl', href); } catch (e) { /* ignore */ } }
