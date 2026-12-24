@@ -57,16 +57,10 @@ jobs:
           node brand.js
           npx expo prebuild --platform android
           ls android/app/src/main/res/drawable*/notification_icon.png
-      - name: APK yigʻish
-        run: cd app/android && ./gradlew assembleRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bilet-apk
-          path: app/android/app/build/outputs/apk/release/app-release.apk
-      - name: Release chiqarish (ilova shu yerdan yangilanadi)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp app/android/app/build/outputs/apk/release/app-release.apk ChiptaBron.apk
-          echo '{"build":${{ github.run_number }}}' > version.json
-          gh release create "v${{ github.run_number }}" ChiptaBron.apk version.json --title "v1.0.${{ github.run_number }}" --notes "Yangi versiya" --latest
+          cat > spin.js <<'EOF'
+          const fs = require('fs'), dir = 'android/app/src/main/res/drawable/';
+          fs.mkdirSync(dir, { recursive: true });
+          const head = '<?xml version="1.0" encoding="utf-8"?>\n', ns = 'xmlns:android="http://schemas.android.com/apk/res/android"';
+          const path = d => `<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="${d}"/>`;
+          const train = path('M9,6h6a2,2 0,0 1,2 2v6a2,2 0,0 1,-2 2H9a2,2 0,0 1,-2 -2V8a2,2 0,0 1,2 -2z M8.5,8h7v3h-7z M8.5,13.5a1,1 0,1 0,2 0a1,1 0,1 0,-2 0z M13.5,13.5a1,1 0,1 0,2 0a1,1 0,1 0,-2 0z')
+            + path('M9,16h1.6l-1.4,2.4H7.6z M13.4,16H15l1.4,2
