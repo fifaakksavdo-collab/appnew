@@ -939,12 +939,21 @@ function GM_setValue(k, v) {
     var num = m ? m[2] : p.doc;
     if (serie) put(serie, m ? m[1] : '', eq(m ? m[1] : ''), 'pasport seriyasi');
     put(doc, num, function (v) { return v.replace(/\s/g, '').toUpperCase() === num; }, 'pasport raqami');
-    // Jins: radio, tugma yoki select boʻlsa belgilanadi
-    var sex = p.sex === 'F' ? /^(AYOL|ЖЕНСКИЙ|ЖЕН)$/ : /^(ERKAK|МУЖСКОЙ|МУЖ)$/;
-    var opt = [].slice.call(block.querySelectorAll('label')).filter(function (l) { return sex.test(norm(l.textContent)); })[0];
+    // Jins: matnli tugma/radio, qiymatli radio yoki select belgilanadi
+    var sex = p.sex === 'F' ? /^(AYOL|АЁЛ|ЖЕНСКИЙ|ЖЕНЩИНА|ЖЕН|FEMALE)$/ : /^(ERKAK|ЭРКАК|МУЖСКОЙ|МУЖЧИНА|МУЖ|MALE)$/;
+    var val = p.sex === 'F' ? /^(F|FEMALE|AYOL|W)$/i : /^(M|MALE|ERKAK)$/i;
+    var q = function (s) { return [].slice.call(block.querySelectorAll(s)); };
+    // eng ichki mos element (roʻyxatda oxirgisi) bosiladi
+    var opt = q('label,button,a,li,div,span,[role="radio"],mat-radio-button').filter(function (l) { return sex.test(norm(l.textContent)); }).pop();
+    var radio = q('input[type="radio"]').filter(function (r) { return val.test(r.value) || val.test(r.id); })[0];
     if (opt) {
-      var r = opt.querySelector('input') || (opt.htmlFor && document.getElementById(opt.htmlFor));
-      if (!r || !r.checked) opt.click();
+      var lab = opt.closest('label,mat-radio-button') || opt;
+      var r = lab.querySelector('input') || (lab.htmlFor && document.getElementById(lab.htmlFor)) || radio;
+      if (r ? !r.checked : !/(^| )(active|selected|checked)( |$)/.test(opt.className)) opt.click();
+      if (r && !r.checked) r.click();
+      if (r && !r.checked) missing.push('jins');
+    } else if (radio) {
+      if (!radio.checked) radio.click();
     } else all.forEach(function (f) {
       if (f.e.tagName !== 'SELECT') return;
       var o = [].slice.call(f.e.options).filter(function (x) { return sex.test(norm(x.textContent)); })[0];
@@ -974,7 +983,14 @@ function syncRun(list) {
       var seen = all('input,button').map(function (e) { return e.getAttribute('placeholder') || e.getAttribute('formcontrolname') || e.textContent.trim(); }).filter(Boolean).slice(0, 14).join(', ');
       return next(false, (sent ? 'Saqlanganini tasdiqlab boʻlmadi. ' : 'Forma topilmadi yoki toʻlmadi. ') + (miss ? 'Toʻlmagan: ' + miss + '. ' : '') + 'Sahifada: ' + seen);
     }
-    if (location.pathname.indexOf('/cabinet/passengers') < 0) { if (now - t0 > 1000) location.href = PASSENGERS_URL; return; }
+    var adding = location.pathname.indexOf('/cabinet/new-passenger') >= 0;
+    // Saqlangandan keyin forma yopilmasa, roʻyxatdan tekshiramiz (koʻpi bilan 2 marta)
+    if (adding && sent && now - sent > 4000) {
+      var key = 'urx_try_' + p.doc, c = +sessionStorage.getItem(key) || 0;
+      if (c >= 2) return next(false, 'Sayt yoʻlovchini saqlamadi. Maʼlumotlarni tekshiring.');
+      sessionStorage.setItem(key, c + 1); location.href = PASSENGERS_URL; return;
+    }
+    if (!adding && location.pathname.indexOf('/cabinet/passengers') < 0) { if (now - t0 > 1000) location.href = PASSENGERS_URL; return; }
     var table = all('.added-passengers')[0];
     var found = table && all('tr', table).some(function (r) { return r.textContent.replace(/\s/g, '').toUpperCase().indexOf(p.doc) >= 0; });
     if (found) return next(true, '');
@@ -982,7 +998,7 @@ function syncRun(list) {
     // Jadval boʻlib-boʻlib chiziladi: takror qoʻshmaslik uchun barqarorlashishini kutamiz
     var n = table ? all('tr', table).length : 0;
     if (n !== rows) { rows = n; stable = now; }
-    if (!table && now - t0 < 3000) return;
+    if (!adding && !table && now - t0 < 3000) return;
     if (now - stable < 700) return;
     if (!fam) {
       var add = buttons(/QOSHISH|ДОБАВИТЬ/)[0];
@@ -1189,7 +1205,7 @@ function syncRun(list) {
     // 6 soniyadan keyin poyezdlar ro'yxati ko'rinsa muvaffaqiyatli, aks holda xatolik
     if (st.chk && now - st.chk >= 6000) { st.chk = 0; send({ type: 'check', phase: 'end', ok: btns.length > 0 }); }
     var ref = cfg.ref * 1000;
-    if (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000) {
+    if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
       send({ type: 'check', phase: 'start' });
       if (s) { fire(s); st.chk = now; } else send({ type: 'check', phase: 'end', ok: false });
