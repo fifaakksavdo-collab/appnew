@@ -673,7 +673,6 @@ export default function App() {
   const startBg = async ask => {
     if (!BackgroundService.isRunning()) return toggleBg(ask);
     toUi({ type: 'bg', on: true });
-    if (ask) IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' }).catch(() => {});
   };
   // Fon xizmati faqat Profildagi ruxsatga qarab yoqiladi yoki to‘xtatiladi
   const setBg = async (on, ask) => {
@@ -681,10 +680,19 @@ export default function App() {
     if (BackgroundService.isRunning()) await BackgroundService.stop();
     toUi({ type: 'bg', on: false });
   };
+  // Ruxsatlar faqat Profildagi tugmalardan so‘raladi
+  const askPerm = async k => {
+    try {
+      if (k === 'batt') await IntentLauncher.startActivityAsync('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
+      if (k === 'notif') {
+        const r = await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
+        if (r !== 'granted') await Linking.openSettings();
+      }
+    } catch (e) { Alert.alert('Ruxsat', 'Telefon sozlamalaridan yoqing'); }
+  };
   const toggleBg = async (ask = true) => {
     try {
       if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
-      await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
       const options = {
         taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
         taskIcon: { name: 'spin_icon', type: 'drawable' },
@@ -692,7 +700,6 @@ export default function App() {
       // spin_icon APK yig‘ishda yaratiladi; topilmasa oddiy ikonka bilan ishga tushadi
       await BackgroundService.start(task, options).catch(() => BackgroundService.start(task, { ...options, taskIcon: { name: 'notification_icon', type: 'drawable' } }));
       toUi({ type: 'bg', on: true });
-      if (ask) await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' });
     } catch (e) { Alert.alert('Fon rejimi', String(e.message || e)); }
   };
 
@@ -857,6 +864,7 @@ export default function App() {
     if (m.a === 'notify') api('/notify', m).catch(() => {});
     if (m.a === 'sync') api('/sync', m).then(r => r.grant && toUi({ type: 'grant', code: r.grant })).catch(() => {});
     if (m.a === 'bgset') setBg(m.on, !!m.ask);
+    if (m.a === 'perm') askPerm(m.k);
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
@@ -956,8 +964,6 @@ export default function App() {
   };
   const pumpRef = useRef(pump);
   pumpRef.current = pump;
-  // Chipta xabarlari uchun bildirishnoma ruxsati (fon rejimiga bog‘liq emas)
-  useEffect(() => { PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS').catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => { pumpRef.current(); remindTick(); }, 500);
     return () => clearInterval(t);

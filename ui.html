@@ -622,7 +622,7 @@ k:()=>`<div class="themes">${themeBtns()}</div>`,
 p:()=>`${S.people.length?`<div class="card">${S.people.map((p,i)=>{const st=(S.synced||{})[p.doc];return `<div class="row prow"><div><b>${h(p.last+' '+p.first)}</b><small>${st=='ok'?'Saytga qo‘shilgan ✓':st=='wait'?'Saytga qo‘shilmoqda…':st=='err'?'Saytga qo‘shilmadi. '+h((S.why||{})[p.doc]||''):'Saytga yuborilmagan'}</small></div><div>${st=='ok'?'':btn('Yuborish',`syncPax([S.people[${i}]]);draw()`)}${btn(SI.x,`S.people.splice(${i},1);draw()`,'x')}</div></div>`}).join('')}</div>`:''}
 <div class="card"><b>Yangi yo‘lovchi</b>${paxFields(9)}<input type="hidden" id="type9" value=""><input type="hidden" id="pin9" value="">${btn('Saqlash va saytga qo‘shish','addPerson()','go')}</div>`,
 s:()=>`<div class="card row"><div><b>Ovoz</b><small>${S.mute?'O‘chirilgan':'Yoqilgan'}</small></div>${sw(!S.mute,'S.mute=!S.mute;draw()')}</div>
-<div class="card row"><div><b>Fonda ishlash</b><small>${bg?'Yoqilgan':'O‘chirilgan'}</small></div>${sw(bg,"bgToggle()")}</div>`};
+<div class="card row"><div><b>Bildirishnomalar</b><small>Chipta xabarlari uchun</small></div>${btn('Yoqish',"post({a:'perm',k:'notif'})",'add')}</div><div class="card row"><div><b>Batareya tejash</b><small>Ro‘yxatdan ChiptaBron uchun cheklovni o‘chiring</small></div>${btn('Ochish',"post({a:'perm',k:'batt'})",'add')}</div><div class="card row"><div><b>Fonda ishlash</b><small>${bg?'Yoqilgan':'O‘chirilgan'}</small></div>${sw(bg,"bgToggle()")}</div>`};
 return `<div class="subh"><button onclick="sec('')" aria-label="Orqaga">‹</button><h1>${cur[2]}</h1></div><div class="pg">${body[S.sec]()}</div>`}];
 const sec=k=>{S.sec=k;S.open='';S.anim=true;draw();S.anim=false;scrollTo(0,0)};
 
