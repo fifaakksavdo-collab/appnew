@@ -1192,13 +1192,6 @@ function syncRun(list) {
     });
   }
 
-  // Manzil o\u2018zgacha bo\u2018lsa ham, "Poyezdni tanlash" tugmasi chiqqan sahifa ro\u2018yxat hisoblanadi
-  function isTrains() {
-    if (location.href.indexOf('cars-page') >= 0) return false;
-    return location.href.indexOf('trains-page') >= 0 ||
-      leafMatch(/^\s*poyezdni\s*tanlash\s*$/i, 'button,a,div,span', 40).length > 0;
-  }
-
   function trainsTick() {
     var now = Date.now();
     if (now - st.enteredAt < 250) return;
@@ -1347,7 +1340,7 @@ function syncRun(list) {
 
   function tick() {
     var onCars = location.href.indexOf('cars-page') >= 0;
-    var onTrains = isTrains();
+    var onTrains = location.href.indexOf('trains-page') >= 0;
     var onPage = onCars;
     if (panel.style.display !== 'none') panel.style.display = 'none';
     if (!panel.isConnected) document.documentElement.appendChild(panel);
@@ -1372,7 +1365,7 @@ function syncRun(list) {
   // Qadam 60 soniya siljimasa, poyezdlar ro‘yxatiga qaytib kuzatuvni davom ettiradi
   function unstick(now) {
     var href = location.href;
-    if (isTrains()) { try { sessionStorage.setItem('urx_trainsUrl', href); } catch (e) { /* ignore */ } }
+    if (href.indexOf('trains-page') >= 0) { try { sessionStorage.setItem('urx_trainsUrl', href); } catch (e) { /* ignore */ } }
     var key = [href, st.booked, st.done, st.pk, st.afterN].join('|');
     var waiting = cfg.on && !st.pay && !st.learning && !window.__logging &&
       (st.booked || (href.indexOf('cars-page') >= 0 && st.goN > 0));
@@ -1387,7 +1380,7 @@ function syncRun(list) {
     if (now - lastTick < 45) return;
     lastTick = now;
     unstick(now);
-    var need = !!(cfg.on && (st.booked || (cfg.watch && isTrains()) ||
+    var need = !!(cfg.on && (st.booked || (cfg.watch && location.href.indexOf('trains-page') >= 0) ||
       (!st.finished && location.href.indexOf('cars-page') >= 0)));
     if (need !== watchOn || (need && now - watchAt > 10000)) {
       watchOn = need; watchAt = now;

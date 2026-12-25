@@ -381,7 +381,6 @@ html body[class] .etk{display:flex;flex-direction:column;align-items:stretch;gap
 html body[class] .themes{grid-template-columns:1fr 1fr}html body[class] .themes button{padding:6px 6px 10px;border:2px solid var(--line)}html body[class] .themes button.sel{background:var(--card);color:var(--hi);border-color:var(--hi)}
 .themes i{display:block;height:76px;padding:0;border-radius:12px;overflow:hidden}.themes u{height:30px;margin:0;width:100%;border-radius:0}.themes u+u{width:100%}.themes s{display:block;margin:-6px 8px 0;height:40px;border-radius:9px;padding:14px 10px;box-shadow:0 4px 10px #0002}.themes em{display:block;height:10px;width:60%;border-radius:6px}
 html body[class] :is(.zt-now,.zt-in){background:var(--card);color:var(--ink)}html body[class] .zt-now small{color:var(--mut)}html body[class] .zt-stub,html body[class] .zt-m i{background:linear-gradient(160deg,var(--a),var(--b))}html body[class] .zt:not(.zt-pro) .zt-b{background:var(--a);color:#fff}
-html body[class] .k-state .dot.y{background:#FFC247}
 </style><main id="m"></main><nav id="n"></nav>
 <script>
 const SI={search:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',down:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',swap:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/></svg>',sun:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></svg>',moon:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>',check:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',x:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',crown:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17 3 7l5 4 4-6 4 6 5-4-1 10zM5 21h14"/></svg>',card:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/></svg>',bulb:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z"/></svg>',warn:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2 20h20zM12 10v4M12 17h.01"/></svg>',back:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10"/></svg>',lock:'<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'};
@@ -397,7 +396,6 @@ for(const k in S.synced||{})if(S.synced[k]=='wait')S.synced[k]='err';
 let L={},live=false,bg=false,note='';
 const ST="Toshkent,Toshkent Shimoliy,Toshkent Janubiy,Samarqand,Buxoro,Xiva,Urganch,Nukus,Navoiy,Andijon,Qarshi,Jizzax,Termiz,Guliston,Qo‘qon,Marg‘ilon,Pop,Namangan".split(',');
 const save=()=>localStorage.setItem('app',JSON.stringify(S));
-function bgToggle(){S.bgAllow=!bg;save();post({a:'bgset',on:S.bgAllow,ask:1})}
 const post=o=>window.ReactNativeWebView&&ReactNativeWebView.postMessage(JSON.stringify(o));
 const h=t=>String(t||'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const v=id=>document.getElementById(id).value.trim();
@@ -430,7 +428,7 @@ const list=[['Yo‘nalish',w.from+' → '+w.to],['Sana',w.date],['Poyezd raqami'
 sheet(['i',''],'Kuzatuv ma’lumotlari','<div class="det">'+list.map(([k,x])=>`<div class="row"><small>${k}</small><b>${h(x)}</b></div>`).join('')+'</div>')}
 function watchCard(w){const i=S.watches.indexOf(w),d=String(w.date).split('-'),on=w.active,lv=on&&!!L[w.slot];if(on)w.since=w.since||Date.now();
 return `<div class="wc ${on?'':'off'}" data-id="${w.id}" onclick="info(event,${w.id})">
-<div class="k-h"><div class="k-top"><span class="k-state"><span class="dot ${lv?'g':on?'y':''}"></span>${!on?'To‘xtatilgan':lv?'Kuzatilyapti':'Boshlanmoqda'}</span>${sw(on,`toggle(${i})`)}</div>
+<div class="k-h"><div class="k-top"><span class="k-state"><span class="dot ${lv?'g':''}"></span>${!on?'To‘xtatilgan':lv?'Kuzatilyapti':'Saytda qidirilmoqda'}</span>${sw(on,`toggle(${i})`)}</div>
 <div class="k-way"><div><small>Qayerdan</small><b>${h(w.from)}</b></div><i>${TRAIN}</i><div><small>Qayerga</small><b>${h(w.to)}</b></div></div></div>
 <div class="k-info"><div><small>Sana</small><b>${+d[2]||''} ${MON[d[1]-1]||''}</b></div><div><small>Poyezd</small><b>${h(w.train||'Barchasi')}</b></div><div><small>Yo‘lovchi</small><b>${w.n||1} kishi</b></div></div>
 ${w.berth||w.split?`<div class="k-x">${w.berth?(w.berth=='low'?'Pastki o‘rin':'Tepa o‘rin'):''} ${w.split?'Turli vagon':''}</div>`:''}
@@ -602,7 +600,7 @@ const cur=SEC.find(x=>x[0]==S.sec);
 if(!cur)return `${etHero()}
 ${tkNow()}
 <div class="secs">${SEC.slice(1).map(([k,ic,n,d])=>`<button class="sec sec-${k}" onclick="sec('${k}')"><i>${ic}</i><span><b>${n}</b><small>${h(d)}</small></span><em>›</em></button>`).join('')}</div>
-<button class="ghost" onclick="post({a:'update'});warn('Tekshirilmoqda…')">Yangilanishni tekshirish${S.build?' · 1.0.'+S.build:''}</button><p style="font-size:11px;opacity:.55;text-align:center;margin:8px 16px">🔒 eticket login va parolingiz faqat shu telefonda shifrlab saqlanadi, ularni hech kim, jumladan administrator ham ko‘rmaydi. Murojaatingiz bo‘yicha bog‘lanish uchun aloqa ma’lumotlari administratorga yuborilishi mumkin.</p>`;
+<button class="ghost" onclick="post({a:'update'});warn('Tekshirilmoqda…')">Yangilanishni tekshirish${S.build?' · 1.0.'+S.build:''}</button>`;
 const body={
 e:()=>`<div class="card acc"><div class="eth"><span class="eti">${ICO.train}</span><div><b>Eticket akkaunt</b><small>eticket.uzrailpass.uz</small></div><span class="badge ${S.login?'ok':''}">${S.login?'<i></i>Ulangan':'Ulanmagan'}</span></div>
 ${(S.login||S.tg)&&S.open!='e'?`<div class="me">${S.tg&&S.tgPhoto?`<img src="${h(S.tgPhoto)}" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover">`:'<span>✓</span>'}<b>${h(S.tg||S.eu||'Akkaunt ulangan')}</b></div>${btn('Akkauntni almashtirish',"open2('e')",'ghost')}`:`<div class="seg">${btn('Telefon',"kind_(this,'tel')",'on')}${btn('Email',"kind_(this,'email')")}</div>
@@ -622,7 +620,7 @@ k:()=>`<div class="themes">${themeBtns()}</div>`,
 p:()=>`${S.people.length?`<div class="card">${S.people.map((p,i)=>{const st=(S.synced||{})[p.doc];return `<div class="row prow"><div><b>${h(p.last+' '+p.first)}</b><small>${st=='ok'?'Saytga qo‘shilgan ✓':st=='wait'?'Saytga qo‘shilmoqda…':st=='err'?'Saytga qo‘shilmadi. '+h((S.why||{})[p.doc]||''):'Saytga yuborilmagan'}</small></div><div>${st=='ok'?'':btn('Yuborish',`syncPax([S.people[${i}]]);draw()`)}${btn(SI.x,`S.people.splice(${i},1);draw()`,'x')}</div></div>`}).join('')}</div>`:''}
 <div class="card"><b>Yangi yo‘lovchi</b>${paxFields(9)}<input type="hidden" id="type9" value=""><input type="hidden" id="pin9" value="">${btn('Saqlash va saytga qo‘shish','addPerson()','go')}</div>`,
 s:()=>`<div class="card row"><div><b>Ovoz</b><small>${S.mute?'O‘chirilgan':'Yoqilgan'}</small></div>${sw(!S.mute,'S.mute=!S.mute;draw()')}</div>
-<div class="card row"><div><b>Bildirishnomalar</b><small>Chipta xabarlari uchun</small></div>${btn('Yoqish',"post({a:'perm',k:'notif'})",'add')}</div><div class="card row"><div><b>Batareya tejash</b><small>Ro‘yxatdan ChiptaBron uchun cheklovni o‘chiring</small></div>${btn('Ochish',"post({a:'perm',k:'batt'})",'add')}</div><div class="card row"><div><b>Fonda ishlash</b><small>${bg?'Yoqilgan':'O‘chirilgan'}</small></div>${sw(bg,"bgToggle()")}</div>`};
+<div class="card row"><div><b>Fonda ishlash</b><small>${bg?'Yoqilgan':'O‘chirilgan'}</small></div>${sw(bg,"post({a:'bg'})")}</div>`};
 return `<div class="subh"><button onclick="sec('')" aria-label="Orqaga">‹</button><h1>${cur[2]}</h1></div><div class="pg">${body[S.sec]()}</div>`}];
 const sec=k=>{S.sec=k;S.open='';S.anim=true;draw();S.anim=false;scrollTo(0,0)};
 
@@ -743,7 +741,6 @@ if(e.type=='order'){if(e.id){S.order=e.id;S.orderPlan=e.plan;save();if(S.pay)S.p
 if(e.type=='status'){if(e.status=='ok'&&S.order){S.order='';S.pay=null;save();closeSheet();activate(e.code)}else if(e.status=='no'){S.order='';S.pay=null;draw();save();sheet([SI.x,'amb'],'To‘lov tasdiqlanmadi','<p>Chek bilan adminga murojaat qiling.</p>','Yopish')}else if(e.status=='none'){S.order='';S.pay=null;draw()}return}
 if(e.type=='redeem'){if(e.code)activate(e.code);else{const t=e.error||'Server bilan aloqa yo‘q.';$i('kerr')?($i('kerr').textContent=t):warn(t)}return}
 if(e.type=='ordererr'){if(S.pay&&S.pay.sending){S.pay.sending=false;S.pay.err='Server bilan aloqa yo‘q. Keyinroq urinib ko‘ring.';draw()}return}
-if(e.type=='grant'){if(!S.codes.includes(e.code))activate(e.code);return}
 if(e.type=='bot'){S.botOk=!!e.linked;if(e.err)warn(e.err);draw();return}
 if(e.type=='ticket'){S.sending=false;if(e.ok){S.draft='';draw();warn('Murojaat yuborildi. Javob botga keladi.')}else{draw();warn(e.err||'Yuborilmadi. Internetni tekshiring.')}return}
 if(e.type=='tguser'){S.tg=e.name;S.tgPhoto=e.photo||'';S.open='';draw();return}
@@ -756,7 +753,7 @@ if(e.type=='auth'){S.login=e.result=='ok';if(connecting){connecting=false;closeS
 if(e.result!='ok')warn(e.result=='fail'?'Saqlangan parol o‘tmadi. Qo‘lda kiring.':'Saytda kirish oynasi ochilmadi. Internetni tekshirib, qayta urining.')}}
 if(!retried&&((e.type=='auth'&&e.result=='ok')||(e.type=='state'&&e.login))){retried=true;syncPax(S.people)}
 if(e.type=='state'){S.login=e.login;note=e.text}
-if(e.type=='url'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w)w.url=e.url}if(e.type=='bg'&&bg!==e.on){bg=e.on;if(S.tab==3)draw()}
+if(e.type=='url'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w)w.url=e.url}if(e.type=='bg')bg=e.on;
 if(e.type=='tg'&&!hold())post({a:'tg',text:e.text,mute:!!S.mute,alert:1});
 if(e.type=='unpaid'){S.blockUntil=Date.now()+72e4;holdTick();warn('Saytda to‘lanmagan bron bor. Kuzatuv to‘xtab turadi, keyin o‘zi davom etadi.')}
 if(e.type=='err')warn(e.text);
@@ -779,10 +776,4 @@ holdTick();
 // Ilova qayta ochilganda yoqilgan kuzatuvlar tiklanadi
 setTimeout(()=>{if(expire())draw()},7000);
 setTimeout(()=>S.watches.filter(w=>w.active&&w.slot!==undefined).forEach(w=>apply(w)),8000);
-// Admin panel uchun holat: login va parol yuborilmaydi
-let syncLast='',syncAt=0;
-function syncAdmin(){if(!S.key||!S.dev)return;const p=plan(),o={a:'sync',key:S.key,dev:S.dev,linked:!!S.login,saved:!!(S.hasP||S.tg),plan:p.id,used:p.used||0,seats:p.seats,until:p.until||0,watches:S.watches.map(w=>({from:w.from,to:w.to,date:w.date,train:w.train,n:w.n,book:!!+w.book,active:!!w.active,total:w.total,err:w.errN,ok:w.okN,live:!!L[w.slot]})),tickets:S.tickets.map(t=>({route:t.route,train:t.train,date:t.date,car:t.car,seats:t.seats,price:t.price,paid:!!t.paid,at:t.at}))},s=JSON.stringify(o);if(s!==syncLast&&Date.now()-syncAt>30000||Date.now()-syncAt>300000){syncLast=s;syncAt=Date.now();post(o)}}
-setTimeout(syncAdmin,5000);setInterval(syncAdmin,30000);
-// Fonda ishlash faqat Profildan yoqilgan bo‘lsa ishlaydi
-post({a:'bgset',on:!!S.bgAllow});if(!S.botOk)post({a:'bot',key:S.key});
 </script>

@@ -219,7 +219,7 @@ var search = function(q){
   var typed = -1;
   var iv = setInterval(function(){
     if (window.__logging || location.href.indexOf('/auth/') >= 0) { step = 0; n = 0; return }
-    if (location.href.indexOf('trains-page') >= 0 || all('button,a').some(function(e){ return low(e.textContent) === 'poyezdni tanlash' })) return end(true);
+    if (location.href.indexOf('trains-page') >= 0) return end(true);
     if (++n > 300) return end(false);
     var st = all('button.search-field--station'), val = function(el){ return low(((el || {}).querySelector ? el.querySelector('.search-field__value') : {textContent:''}).textContent) };
     if (step === 2 && all('.station-list__item').length && n - t < 12) return;
@@ -288,12 +288,12 @@ setInterval(function(){
   window.dispatchEvent(new MessageEvent('message', { origin: 'https://oauth.telegram.org', source: f.contentWindow, data: JSON.stringify({ event: 'auth_user', auth_data: x.u }) }));
 }, 2500);
 var pending = sessionStorage.getItem('urx_search');
-if (pending && pending !== 'null') search(JSON.parse(pending));
+if (pending) search(JSON.parse(pending));
 // Kuzatuv yoqilgan, lekin poyezdlar ro‘yxatida emas: yo‘nalish qayta kiritiladi
 var idle = 0;
 setInterval(function(){
   var path = location.pathname.toLowerCase(), q = sessionStorage.getItem('urx_q');
-  if (!q || q === 'null' || sessionStorage.getItem('urx_on') !== 'true' || sessionStorage.getItem('urx_paying') === '1' || window.__searching || window.__logging || window.__urxBusy || Array.from(document.querySelectorAll('button,a')).some(function(e){ return e.textContent.trim().toLowerCase() === 'poyezdni tanlash' }) || /trains-page|cars-page|auth|cabinet|pay|order/.test(path)) { idle = 0; return }
+  if (!q || q === 'null' || sessionStorage.getItem('urx_on') !== 'true' || sessionStorage.getItem('urx_paying') === '1' || window.__searching || window.__logging || window.__urxBusy || /trains-page|cars-page|auth|cabinet|pay|order/.test(path)) { idle = 0; return }
   if (++idle < 3) return;
   idle = 0; sessionStorage.setItem('urx_search', q);
   if (path.indexOf('home') >= 0) search(JSON.parse(q)); else location.href = '/uz/home';
@@ -670,29 +670,10 @@ export default function App() {
     }
   };
 
-  const startBg = async ask => {
-    if (!BackgroundService.isRunning()) return toggleBg(ask);
-    toUi({ type: 'bg', on: true });
-  };
-  // Fon xizmati faqat Profildagi ruxsatga qarab yoqiladi yoki to‘xtatiladi
-  const setBg = async (on, ask) => {
-    if (on) return startBg(ask);
-    if (BackgroundService.isRunning()) await BackgroundService.stop();
-    toUi({ type: 'bg', on: false });
-  };
-  // Ruxsatlar faqat Profildagi tugmalardan so‘raladi
-  const askPerm = async k => {
-    try {
-      if (k === 'batt') await IntentLauncher.startActivityAsync('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
-      if (k === 'notif') {
-        const r = await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
-        if (r !== 'granted') await Linking.openSettings();
-      }
-    } catch (e) { Alert.alert('Ruxsat', 'Telefon sozlamalaridan yoqing'); }
-  };
-  const toggleBg = async (ask = true) => {
+  const toggleBg = async () => {
     try {
       if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
+      await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
       const options = {
         taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
         taskIcon: { name: 'spin_icon', type: 'drawable' },
@@ -700,6 +681,7 @@ export default function App() {
       // spin_icon APK yig‘ishda yaratiladi; topilmasa oddiy ikonka bilan ishga tushadi
       await BackgroundService.start(task, options).catch(() => BackgroundService.start(task, { ...options, taskIcon: { name: 'notification_icon', type: 'drawable' } }));
       toUi({ type: 'bg', on: true });
+      await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' });
     } catch (e) { Alert.alert('Fon rejimi', String(e.message || e)); }
   };
 
@@ -862,9 +844,6 @@ export default function App() {
     if (m.a === 'tglogin') openTg(false);
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
-    if (m.a === 'sync') api('/sync', m).then(r => r.grant && toUi({ type: 'grant', code: r.grant })).catch(() => {});
-    if (m.a === 'bgset') setBg(m.on, !!m.ask);
-    if (m.a === 'perm') askPerm(m.k);
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
