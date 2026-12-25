@@ -675,6 +675,12 @@ export default function App() {
     toUi({ type: 'bg', on: true });
     if (ask) IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' }).catch(() => {});
   };
+  // Fon xizmati faqat Profildagi ruxsatga qarab yoqiladi yoki to‘xtatiladi
+  const setBg = async (on, ask) => {
+    if (on) return startBg(ask);
+    if (BackgroundService.isRunning()) await BackgroundService.stop();
+    toUi({ type: 'bg', on: false });
+  };
   const toggleBg = async (ask = true) => {
     try {
       if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
@@ -850,7 +856,7 @@ export default function App() {
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
     if (m.a === 'sync') api('/sync', m).then(r => r.grant && toUi({ type: 'grant', code: r.grant })).catch(() => {});
-    if (m.a === 'bgon') startBg(m.ask);
+    if (m.a === 'bgset') setBg(m.on, !!m.ask);
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
@@ -950,6 +956,8 @@ export default function App() {
   };
   const pumpRef = useRef(pump);
   pumpRef.current = pump;
+  // Chipta xabarlari uchun bildirishnoma ruxsati (fon rejimiga bog‘liq emas)
+  useEffect(() => { PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS').catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => { pumpRef.current(); remindTick(); }, 500);
     return () => clearInterval(t);
