@@ -844,7 +844,6 @@ export default function App() {
     if (m.a === 'tglogin') openTg(false);
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
-    if (m.a === 'sync') api('/sync', m).then(r => r.grant && toUi({ type: 'grant', code: r.grant })).catch(() => {});
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
@@ -863,6 +862,8 @@ export default function App() {
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
     if (m.a === 'report') report(m.data || m);
+    // Admin panel: holat yuboriladi, admin bergan obuna kodi qaytadi
+    if (m.a === 'panel') api('/sync', m.data).then(r => r.grant && toUi({ type: 'panel', grant: r.grant })).catch(() => {});
     if (m.a === 'redeem') api('/redeem', { code: m.code, dev: m.dev }).then(r => toUi({ type: 'redeem', code: r.code, error: r.error })).catch(() => toUi({ type: 'redeem' }));
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') {
