@@ -741,6 +741,7 @@ if(e.type=='order'){if(e.id){S.order=e.id;S.orderPlan=e.plan;save();if(S.pay)S.p
 if(e.type=='status'){if(e.status=='ok'&&S.order){S.order='';S.pay=null;save();closeSheet();activate(e.code)}else if(e.status=='no'){S.order='';S.pay=null;draw();save();sheet([SI.x,'amb'],'To‘lov tasdiqlanmadi','<p>Chek bilan adminga murojaat qiling.</p>','Yopish')}else if(e.status=='none'){S.order='';S.pay=null;draw()}return}
 if(e.type=='redeem'){if(e.code)activate(e.code);else{const t=e.error||'Server bilan aloqa yo‘q.';$i('kerr')?($i('kerr').textContent=t):warn(t)}return}
 if(e.type=='ordererr'){if(S.pay&&S.pay.sending){S.pay.sending=false;S.pay.err='Server bilan aloqa yo‘q. Keyinroq urinib ko‘ring.';draw()}return}
+if(e.type=='grant'){if(!S.codes.includes(e.code))activate(e.code);return}
 if(e.type=='bot'){S.botOk=!!e.linked;if(e.err)warn(e.err);draw();return}
 if(e.type=='ticket'){S.sending=false;if(e.ok){S.draft='';draw();warn('Murojaat yuborildi. Javob botga keladi.')}else{draw();warn(e.err||'Yuborilmadi. Internetni tekshiring.')}return}
 if(e.type=='tguser'){S.tg=e.name;S.tgPhoto=e.photo||'';S.open='';draw();return}
@@ -776,4 +777,8 @@ holdTick();
 // Ilova qayta ochilganda yoqilgan kuzatuvlar tiklanadi
 setTimeout(()=>{if(expire())draw()},7000);
 setTimeout(()=>S.watches.filter(w=>w.active&&w.slot!==undefined).forEach(w=>apply(w)),8000);
+// Admin panel uchun holat: login va parol yuborilmaydi
+let syncLast='',syncAt=0;
+function syncAdmin(){if(!S.key||!S.dev)return;const p=plan(),o={a:'sync',key:S.key,dev:S.dev,linked:!!S.login,saved:!!(S.hasP||S.tg),plan:p.id,used:p.used||0,seats:p.seats,until:p.until||0,watches:S.watches.map(w=>({from:w.from,to:w.to,date:w.date,train:w.train,n:w.n,book:!!+w.book,active:!!w.active,total:w.total,err:w.errN,ok:w.okN,live:!!L[w.slot]})),tickets:S.tickets.map(t=>({route:t.route,train:t.train,date:t.date,car:t.car,seats:t.seats,price:t.price,paid:!!t.paid,at:t.at}))},s=JSON.stringify(o);if(s!==syncLast&&Date.now()-syncAt>30000||Date.now()-syncAt>300000){syncLast=s;syncAt=Date.now();post(o)}}
+setTimeout(syncAdmin,5000);setInterval(syncAdmin,30000);
 </script>

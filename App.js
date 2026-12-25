@@ -844,6 +844,7 @@ export default function App() {
     if (m.a === 'tglogin') openTg(false);
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
+    if (m.a === 'sync') api('/sync', m).then(r => r.grant && toUi({ type: 'grant', code: r.grant })).catch(() => {});
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
