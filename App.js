@@ -115,7 +115,7 @@ if (location.hostname !== 'eticket.uzrailpass.uz' || window.__urx) return;
 window.__urx = true;
 sessionStorage.setItem('urx_open', '1');
 var m = document.querySelector('meta[name=viewport]') || document.head.appendChild(document.createElement('meta'));
-m.name = 'viewport'; m.content = 'width=1100, user-scalable=no';
+m.name = 'viewport'; m.content = 'width=1100';
 var chrome = {
   storage: { local: {
     get: function(k, cb){ var o = {}; [].concat(k).forEach(function(n){ var v = sessionStorage.getItem('urxs_' + n); if (v !== null) o[n] = JSON.parse(v) }); if (cb) cb(o) },
@@ -354,7 +354,7 @@ if (location.hostname !== 'eticket.uzrailpass.uz' || window.__manual) return;
 window.__manual = true;
 // Sayt telefon ekraniga moslab ko‘rsatiladi
 var vp = document.querySelector('meta[name=viewport]') || document.head.appendChild(document.createElement('meta'));
-vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
+vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1';
 ${INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan'))}
 var post = function(o){ window.ReactNativeWebView.postMessage(JSON.stringify(o)) };
 var grabCred = function(){
@@ -385,7 +385,7 @@ window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
 const syncScript = list => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__sync) return;
 window.__sync = true;
-var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.content = 'width=1100, user-scalable=no';
+var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.content = 'width=1100';
 var PASSENGERS_URL = ${JSON.stringify(PASSENGERS)};
 function visible(e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
 function norm(t) { return (t || '').toUpperCase().replace(/['\`\\u2018\\u2019\\u02BB\\u02BC]/g, '').replace(/\\s+/g, ' ').trim(); }
@@ -1200,7 +1200,7 @@ export default function App() {
           </View>)}
           {lookup && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>
             <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
-              injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100, user-scalable=no';true;"} onLoadEnd={runFind}
+              injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100';true;"} onLoadEnd={runFind}
               onMessage={e => { const m = parse(e); if (m.type === 'stations') toUi(m); }} />
           </View>}
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, display: site ? 'none' : 'flex' }}>
