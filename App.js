@@ -134,12 +134,14 @@ var mk = URL.createObjectURL;
 URL.createObjectURL = function(b){ if (b instanceof Blob) grab(b); return mk.call(URL, b) };
 document.addEventListener('click', function(e){ var a = e.target.closest && e.target.closest('a[href]'); if (a && a.href.toLowerCase().indexOf('.pdf') > 0) fetch(a.href, { credentials: 'include' }).then(function(r){ return r.blob() }).then(grab) }, true);
 var urxIn = function(){
-  var all = Object.values(localStorage).concat(Object.values(sessionStorage), document.cookie).join(' ');
-  var out = Array.prototype.some.call(document.querySelectorAll('a,button,li,span'), function(e){ return /^\\s*(chiqish|выйти|выход|log ?out)\\s*$/i.test(e.textContent) });
-  var live = (all.match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g) || []).some(function(t){ try { var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return !x || x * 1000 > Date.now() } catch (e) { return true } });
+  // Faqat amaldagi, ko‘rinadigan sayt holatiga tayanamiz; eskirgan JWT yolg‘iz o‘zi login belgisi emas.
+  var out = Array.prototype.some.call(document.querySelectorAll('a,button,li,span'), function(e){
+    var visible = e.offsetWidth > 0 && e.offsetHeight > 0 && getComputedStyle(e).visibility !== 'hidden';
+    return visible && /^\\s*(chiqish|выйти|выход|log ?out)\\s*$/i.test(e.textContent);
+  });
   var guest = document.querySelector('a.login-link, form.login__form') || location.pathname.indexOf('/auth') >= 0;
   var bearer = !guest && Date.now() - (+sessionStorage.getItem('urx_bearer') || 0) < 600000;
-  return out || live || bearer || (!guest && !!document.querySelector('a[href*="/cabinet"]'));
+  return out || bearer || (!guest && !!document.querySelector('a[href*="/cabinet"]'));
 };
 // Javobsiz qolgan so‘rov: sahifa yangilanadi. 401: eskirgan sessiya tozalanib, qayta kiriladi
 var pend = [];
@@ -275,18 +277,8 @@ window.addEventListener('message', function(e){
     if (u && u.id) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'tguser', user: u }));
   } catch (err) {}
 });
-setInterval(function(){
-  var f = document.querySelector('iframe[src*="oauth.telegram.org/embed/"]');
-  if (!f) return;
-  var bot = (f.src.split('/embed/')[1] || '').split('?')[0];
-  if (bot && !window.__tgBot) { window.__tgBot = bot; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'tgbot', name: bot })) }
-  var raw = sessionStorage.getItem('urx_tg');
-  if (!raw) return;
-  var x = JSON.parse(raw);
-  if (Date.now() - x.t > 120000 || x.n >= 3 || urxIn()) return sessionStorage.removeItem('urx_tg');
-  x.n++; sessionStorage.setItem('urx_tg', JSON.stringify(x));
-  window.dispatchEvent(new MessageEvent('message', { origin: 'https://oauth.telegram.org', source: f.contentWindow, data: JSON.stringify({ event: 'auth_user', auth_data: x.u }) }));
-}, 2500);
+// Telegram tasdig‘i faqat foydalanuvchi ko‘rayotgan rasmiy oynada bajariladi.
+
 var pending = sessionStorage.getItem('urx_search');
 if (pending) search(JSON.parse(pending));
 // Kuzatuv yoqilgan, lekin poyezdlar ro‘yxatida emas: yo‘nalish qayta kiritiladi
@@ -333,21 +325,7 @@ const FILL = code.slice(code.indexOf('/*FILL*/'), code.indexOf('/*ENDFILL*/'));
 const SYNC = code.slice(code.indexOf('/*SYNC*/'), code.indexOf('/*ENDSYNC*/'));
 // Kirish funksiyasi fon sahifasining o‘zida ham ishlashi uchun INJECT ichidan olinadi
 const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan')) + INJECT.slice(INJECT.indexOf('window.__urxLogin ='), INJECT.indexOf('var search ='));
-// Ko‘rinmas Telegram oynasida "Qabul qilish" tugmasi bosiladi
-const TG_ACCEPT = `(function(){
-if (location.hostname !== 'oauth.telegram.org') return;
-var n = 0, iv = setInterval(function(){
-  var b = Array.from(document.querySelectorAll('button, a')).filter(function(x){ return /^(accept|allow|confirm|принять|разрешить|подтвердить|tasdiqlash|ruxsat berish)$/i.test(x.textContent.trim()) })[0];
-  if (b) { b.click(); clearInterval(iv) } else if (++n > 30) clearInterval(iv);
-}, 500);
-})(); true;`;
-// Qo‘lda kirish oynasi: avval eskirgan sessiya tozalanadi (bir marta)
-const MANUAL_CLEAN = `(function(){
-if (location.hostname !== 'eticket.uzrailpass.uz' || sessionStorage.getItem('urx_clean')) return;
-sessionStorage.setItem('urx_clean', '1');
-[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
-document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
-})(); true;`;
+// Qo‘lda kirishda sayt cookie/session ma’lumotlari va CAPTCHA holati saqlanadi.
 // Foydalanuvchi o‘zi kiradi; kirish amalga oshgani kuzatiladi
 const MANUAL = COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__manual) return;
@@ -734,11 +712,8 @@ export default function App() {
   };
   const lastTg = useRef(0);
   const tgBot = useRef('uzrailpass_bot');
-  const tgData = useRef(null);
   const saveTg = u => {
     if (!u || !u.id) return;
-    tgData.current = u;
-    SecureStore.setItemAsync('tgauth', JSON.stringify(u)).catch(() => {});
     const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yo‘q)`;
     const photo = /^https:\/\/t\.me\/[^"'<>\s]+$/.test(u.photo_url || '') ? u.photo_url : '';
     pendingTg.current = { name, photo };
@@ -768,31 +743,14 @@ export default function App() {
       setTgAuth(`https://oauth.telegram.org/auth?bot_id=${id}&${q}`);
     } catch { if (!quiet) Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
   };
-  // Telegram sessiyasi uzilsa oyna ko‘rsatilmaydi: 1) saqlangan ruxsat, 2) ko‘rinmas tasdiqlash
-  const tgReconnect = async () => {
-    const saved = await SecureStore.getItemAsync('tgauth').catch(() => null);
-    if (saved) webs.current[0]?.injectJavaScript(`(function(){
-      if (location.hostname !== 'eticket.uzrailpass.uz') return;
-      sessionStorage.setItem('urx_tg', JSON.stringify({ t: Date.now(), n: 0, u: ${saved} }));
-      location.href = '/uz/auth/login';
-    })(); true;`);
-    setTimeout(() => {
-      if (okSlots.current.some(Boolean)) return;
-      openTg(true);
-      setTimeout(() => {
-        if (okSlots.current.some(Boolean)) return;
-        setTgAuth(null);
-        notify('Akkauntga kirib bo‘lmadi. Profilda Telegram orqali bir marta tasdiqlang');
-      }, 30000);
-    }, saved ? 20000 : 0);
-  };
   // true: manzilni Telegram oynasi ochaveradi
   const tgStep = url => {
     if (url.startsWith('tg:')) { Linking.openURL(url).catch(() => Alert.alert('Telegram', 'Telegram ilovasi topilmadi')); return false; }
     if (!url.startsWith('https://eticket.uzrailpass.uz/')) return true;
     if (url.includes('tgAuthResult=')) {
       tgFromUrl(url);
-      webs.current[0]?.injectJavaScript(`(function(){var d=${JSON.stringify(tgData.current)};if(d)sessionStorage.setItem('urx_tg',JSON.stringify({t:Date.now(),n:0,u:d}));var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
+      // Telegram qaytargan rasmiy callback saytga to‘g‘ridan-to‘g‘ri yuboriladi.
+      webs.current[0]?.injectJavaScript(`(function(){var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
     }
     setTgAuth(null);
     okSlots.current = []; tries.current = []; lastLogin.current = Date.now();
@@ -915,7 +873,15 @@ export default function App() {
     if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
     if (!raw) {
-      if (await tgContact() && Date.now() - lastTg.current > 120000) { lastTg.current = Date.now(); tgReconnect(); }
+      // Telegram bilan bog‘langan akkaunt bo‘lsa, sessiya tugaganda rasmiy
+      // Telegram OAuth oynasini avtomatik ochamiz. Tasdiqlash foydalanuvchining
+      // o‘zida qoladi; CAPTCHA yoki Telegram tasdig‘i chetlab o‘tilmaydi.
+      const linkedTelegram = await tgContact();
+      if (linkedTelegram && Date.now() - lastTg.current > 180000) {
+        lastTg.current = Date.now();
+        notify('Eticket sessiyasi tugadi. Telegram orqali qayta ulanish oynasi ochilmoqda.');
+        openTg(false);
+      }
       return;
     }
     const { u, p } = JSON.parse(raw);
@@ -1219,13 +1185,13 @@ export default function App() {
             <WebView ref={manualWeb} source={{ uri: 'https://eticket.uzrailpass.uz/uz/auth/login' }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
               setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} originWhitelist={['https://*', 'tg://*']}
               onShouldStartLoadWithRequest={r => { if (!r.url.startsWith('tg:')) return true; Linking.openURL(r.url).catch(() => {}); return false; }}
-              injectedJavaScriptBeforeContentLoaded={MANUAL_CLEAN} injectedJavaScript={MANUAL} onMessage={onManual} />
+              injectedJavaScript={MANUAL} onMessage={onManual} />
           </View>}
           {tgAuth && <View pointerEvents={quietTg ? 'none' : 'auto'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: quietTg ? -1 : 3, opacity: quietTg ? 0 : 1, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
             <WebView setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
               originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => quietTg && r.url.startsWith('tg:') ? false : tgStep(r.url)}
-              injectedJavaScript={quietTg ? TG_ACCEPT : 'true;'}
+              injectedJavaScript={'true;'}
               onNavigationStateChange={n => { if (n.url.includes('tgAuthResult=')) tgStep(n.url); }} />
           </View>}
         </View>
