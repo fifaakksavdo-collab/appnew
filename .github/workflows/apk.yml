@@ -72,6 +72,19 @@ jobs:
           fs.writeFileSync(dir + 'spin_icon.xml', head + `<animation-list ${ns} android:oneshot="false">${list}</animation-list>\n`);
           EOF
           node spin.js
+      - name: Fonda sekinlashmaslik va yaqinlashtirishni o'chirish
+        run: |
+          cat > patch.js <<'EOF'
+          const fs = require('fs'), file = 'app/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java';
+          const anchor = 'super(reactContext);';
+          let s = fs.readFileSync(file, 'utf8');
+          if (!s.includes(anchor)) throw new Error('RNCWebView o‘zgargan: patch qo‘yilmadi');
+          s = s.replace(anchor, anchor + '\n        getSettings().setSupportZoom(false);');
+          const end = s.indexOf('public RNCWebView(');
+          s = s.slice(0, end) + '@Override\n    protected void onWindowVisibilityChanged(int visibility) {\n        super.onWindowVisibilityChanged(View.VISIBLE);\n    }\n\n    ' + s.slice(end);
+          fs.writeFileSync(file, s);
+          EOF
+          node patch.js
       - name: APK yigʻish
         run: cd app/android && ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
