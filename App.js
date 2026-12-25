@@ -115,7 +115,7 @@ if (location.hostname !== 'eticket.uzrailpass.uz' || window.__urx) return;
 window.__urx = true;
 sessionStorage.setItem('urx_open', '1');
 var m = document.querySelector('meta[name=viewport]') || document.head.appendChild(document.createElement('meta'));
-m.name = 'viewport'; m.content = 'width=1100';
+m.name = 'viewport'; m.content = 'width=1100, user-scalable=no';
 var chrome = {
   storage: { local: {
     get: function(k, cb){ var o = {}; [].concat(k).forEach(function(n){ var v = sessionStorage.getItem('urxs_' + n); if (v !== null) o[n] = JSON.parse(v) }); if (cb) cb(o) },
@@ -354,7 +354,7 @@ if (location.hostname !== 'eticket.uzrailpass.uz' || window.__manual) return;
 window.__manual = true;
 // Sayt telefon ekraniga moslab ko‘rsatiladi
 var vp = document.querySelector('meta[name=viewport]') || document.head.appendChild(document.createElement('meta'));
-vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1';
+vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
 ${INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan'))}
 var post = function(o){ window.ReactNativeWebView.postMessage(JSON.stringify(o)) };
 var grabCred = function(){
@@ -385,7 +385,7 @@ window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
 const syncScript = list => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__sync) return;
 window.__sync = true;
-var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.content = 'width=1100';
+var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.content = 'width=1100, user-scalable=no';
 var PASSENGERS_URL = ${JSON.stringify(PASSENGERS)};
 function visible(e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
 function norm(t) { return (t || '').toUpperCase().replace(/['\`\\u2018\\u2019\\u02BB\\u02BC]/g, '').replace(/\\s+/g, ' ').trim(); }
@@ -658,15 +658,24 @@ export default function App() {
     return () => sub.remove();
   }, [site, tgAuth, manual]);
 
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') toUi({ type: 'resume' }); });
+    return () => sub.remove();
+  }, []);
+
   // Xizmat ishlab turganda saytga har soniyada "tik" yuboradi
   const task = async () => {
+    let n = 0;
     while (BackgroundService.isRunning()) {
+      // Saytga tez-tez "tik" yuboriladi: fonda ham bron ekrandagidek tez ishlaydi
       webs.current.forEach(w => w?.injectJavaScript("window.__tick && window.__tick({type:'tick'}); true;"));
-      app.current?.injectJavaScript('window.holdTick && holdTick(); true;');
-      pumpRef.current();
-      remindTick();
-      bgStatus();
-      await new Promise(ok => setTimeout(ok, 1000));
+      if (n++ % 5 === 0) {
+        app.current?.injectJavaScript('window.holdTick && holdTick(); true;');
+        pumpRef.current();
+        remindTick();
+        bgStatus();
+      }
+      await new Promise(ok => setTimeout(ok, 200));
     }
   };
 
@@ -863,7 +872,10 @@ export default function App() {
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
     if (m.a === 'report') report(m.data || m);
     // Admin panel: holat yuboriladi, admin bergan obuna kodi qaytadi
-    if (m.a === 'panel') api('/sync', m.data).then(r => r.grant && toUi({ type: 'panel', grant: r.grant })).catch(() => {});
+    if (m.a === 'panel') {
+      const send = () => api('/sync', m.data).then(r => r.grant && toUi({ type: 'panel', grant: r.grant }));
+      send().catch(() => setTimeout(() => send().catch(() => {}), 3000));
+    }
     if (m.a === 'redeem') api('/redeem', { code: m.code, dev: m.dev }).then(r => toUi({ type: 'redeem', code: r.code, error: r.error })).catch(() => toUi({ type: 'redeem' }));
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') {
@@ -884,8 +896,11 @@ export default function App() {
     if (m.a === 'open') Sharing.shareAsync(m.uri, { mimeType: 'application/pdf' });
     if (m.a === 'tg') {
       muted = !!m.mute;
-      notify(m.text);
-      if (m.alert) Vibration.vibrate(VIBRATE);
+      // Bron xabari allaqachon ovoz bilan berilgan bo‘lsa, batafsil xabar ovozsiz keladi
+      const again = m.text.startsWith('Joy band qilindi') && Date.now() - bookedAt.current < 60000;
+      if (again) Notifications.scheduleNotificationAsync({ content: content(m.text), trigger: { channelId: 'ovozsiz' } }).catch(() => {});
+      else notify(m.text);
+      if (m.alert && !again) Vibration.vibrate(VIBRATE);
     }
   };
 
@@ -1088,6 +1103,7 @@ export default function App() {
   };
 
   const okSlots = useRef([]);
+  const bookedAt = useRef(0);
   const retry = useRef([]);
   // To‘lov sahifasi yangilanmaydi
   const reloadSite = i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript("if (!/pay/i.test(location.pathname)) location.reload(); true;");
@@ -1128,6 +1144,12 @@ export default function App() {
         okSlots.current = [];
         login(slot);
       }
+    }
+    // To‘lov oynasi chiqishi bilan bron xabari beriladi (ilova fonda bo‘lsa ham)
+    if (m.type === 'booked') {
+      bookedAt.current = Date.now();
+      notify(`Joy band qilindi!${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} To‘lov oynasi ochildi`);
+      if (!muted) Vibration.vibrate(VIBRATE);
     }
     if (m.type === 'paystep' && payData.current?.slot === slot) payStep(m.step);
     if (m.type === 'pay') prices.current[slot] = m.info?.price;
@@ -1173,16 +1195,16 @@ export default function App() {
         <View style={{ flex: 1 }}>
           {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
-              domStorageEnabled sharedCookiesEnabled setSupportMultipleWindows={false} scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false}
+              domStorageEnabled sharedCookiesEnabled setSupportMultipleWindows={false} scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
               onNavigationStateChange={n => { tgFromUrl(n.url); if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
           </View>)}
           {lookup && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>
-            <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit
-              injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100';true;"} onLoadEnd={runFind}
+            <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
+              injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100, user-scalable=no';true;"} onLoadEnd={runFind}
               onMessage={e => { const m = parse(e); if (m.type === 'stations') toUi(m); }} />
           </View>}
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, display: site ? 'none' : 'flex' }}>
-            <WebView ref={app} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} overScrollMode="never" source={{ html: ui, baseUrl: 'https://app.local/' }} onMessage={onUi} domStorageEnabled />
+            <WebView ref={app} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} overScrollMode="never" bounces={false} setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ html: ui, baseUrl: 'https://app.local/' }} onMessage={onUi} domStorageEnabled />
           </View>
           {pay && <PaySheet price={pay.price} stage={pay.stage} otpLen={otpLen} onSite={paySite} onClose={closePay}
             onPay={c => { Object.assign(payData.current, c, { started: true, at: Date.now() }); stage('work'); }}
@@ -1195,13 +1217,13 @@ export default function App() {
             </View>
             <Text style={{ paddingHorizontal: 16, paddingVertical: 6, fontSize: 12, color: '#475569' }}>Qayta ulanish uchun login va parol faqat shu telefonda shifrlab saqlanadi.</Text>
             <WebView ref={manualWeb} source={{ uri: 'https://eticket.uzrailpass.uz/uz/auth/login' }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
-              textZoom={100} originWhitelist={['https://*', 'tg://*']}
+              setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} originWhitelist={['https://*', 'tg://*']}
               onShouldStartLoadWithRequest={r => { if (!r.url.startsWith('tg:')) return true; Linking.openURL(r.url).catch(() => {}); return false; }}
               injectedJavaScriptBeforeContentLoaded={MANUAL_CLEAN} injectedJavaScript={MANUAL} onMessage={onManual} />
           </View>}
           {tgAuth && <View pointerEvents={quietTg ? 'none' : 'auto'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: quietTg ? -1 : 3, opacity: quietTg ? 0 : 1, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
-            <WebView source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
+            <WebView setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
               originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => quietTg && r.url.startsWith('tg:') ? false : tgStep(r.url)}
               injectedJavaScript={quietTg ? TG_ACCEPT : 'true;'}
               onNavigationStateChange={n => { if (n.url.includes('tgAuthResult=')) tgStep(n.url); }} />

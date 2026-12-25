@@ -40,7 +40,7 @@ function GM_setValue(k, v) {
     step: '', pk: 0, popen: false, tries: 0, btn: null, lastRef: 0, enteredAt: 0, pend: null, okM: 0, booked: false, pay: false, afterN: 0, afterAt: 0
   };
 
-  if ([5, 10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 10;
+  if ([10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 10;
   // Sahifa qayta yuklansa ham taymer saqlanib qoladi
   try { st.lastRef = Number(sessionStorage.getItem('urx_lastRef')) || 0; } catch (e) { /* ignore */ }
 
@@ -213,6 +213,15 @@ function GM_setValue(k, v) {
     }, 250);
   }, true);
   function send(m) { try { chrome.runtime.sendMessage(m); } catch (e) { /* ignore */ } }
+  // Bron vaqti: joy/poyezd ko‘ringan paytdan to‘lov oynasi chiqqan paytgacha
+  function bookSecs(end) {
+    try {
+      var found = +sessionStorage.getItem('urx_foundAt') || 0, seat = +sessionStorage.getItem('urx_seatAt') || 0;
+      var from = found && (!seat || (seat >= found && seat - found < 60000)) ? found : seat;
+      if (from && end - from < 600000) return ((end - from) / 1000).toFixed(2);
+    } catch (e) { /* ignore */ }
+    return '';
+  }
   function payAlert() {
     // Bron bo‘ldi: shu oynadagi kuzatuv va avtomatika to‘liq o‘chadi
     ['on', 'watch', 'auto'].forEach(function (k) { cfg[k] = false; GM_setValue(k, false); });
@@ -221,14 +230,9 @@ function GM_setValue(k, v) {
     var all = t + '\n' + textOf(document.body);
     var pick = function (re) { return (all.match(re) || [])[0] || ''; };
     var x = st.info || {};
-    // Bron vaqti: joy/poyezd ko‘ringan paytdan to‘lov bosqichigacha
-    var secs = '';
-    try {
-      var found = +sessionStorage.getItem('urx_foundAt') || 0, seat = +sessionStorage.getItem('urx_seatAt') || 0;
-      var from = found && (!seat || (seat >= found && seat - found < 60000)) ? found : seat;
-      if (from && Date.now() - from < 600000) secs = ((Date.now() - from) / 1000).toFixed(2);
-      sessionStorage.removeItem('urx_foundAt'); sessionStorage.removeItem('urx_seatAt');
-    } catch (e) { /* ignore */ }
+    var secs = bookSecs(st.shownAt || Date.now());
+    st.shownAt = 0;
+    try { sessionStorage.removeItem('urx_foundAt'); sessionStorage.removeItem('urx_seatAt'); } catch (e) { /* ignore */ }
     try { sessionStorage.setItem('urx_paying', '1'); } catch (e) { /* ignore */ }
     send({ type: 'pay', tune: cfg.tune, start: st.bookAt || Date.now(), info: {
       train: pick(/(?:^|\s)\d{3}[ ]?[A-ZА-ЯЎ](?=\s|$)/m).trim(), date: pick(/\d{2}\.\d{2}\.\d{4}/),
@@ -1158,7 +1162,7 @@ function syncRun(list) {
           }
           st.info = { car: lastCar, seats: seats, names: cfg.names || '' };
           fire(bb); st.finished = true;
-          st.booked = true; st.bookAt = Date.now(); st.personal = false; st.afterN = 0; st.afterAt = Date.now() + 120;
+          st.booked = true; st.shownAt = 0; st.bookAt = Date.now(); st.personal = false; st.afterN = 0; st.afterAt = Date.now() + 120;
           say('\u2705 Yo\u2018lovchilar qo\u2018shildi, band qilish bosildi');
           notify('Joylar band qilinmoqda', 2);
         }
@@ -1246,6 +1250,8 @@ function syncRun(list) {
   function checkoutTick(now) {
     var open = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
     if (!open) return false;
+    // To‘lov oynasi chiqdi: bron qilindi deb hisoblanadi va darhol xabar beriladi
+    if (!st.shownAt) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now) }); }
     if (now < st.afterAt) return true;
     st.afterAt = now + 60;
     if (!st.personal) {
