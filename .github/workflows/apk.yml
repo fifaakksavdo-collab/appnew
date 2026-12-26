@@ -27,7 +27,7 @@ jobs:
           node -e "const fs=require('fs');fs.writeFileSync('app/uihtml.js','export default '+JSON.stringify(fs.readFileSync('ui.html','utf8')))"
           node -e "const e=process.env;require('fs').writeFileSync('app/ver.js','export default '+JSON.stringify({build:+e.GITHUB_RUN_NUMBER,repo:e.GITHUB_REPOSITORY}))"
           cd app
-          npx expo install react-native-webview expo-keep-awake expo-secure-store react-native-safe-area-context expo-intent-launcher expo-notifications expo-file-system expo-sharing expo-splash-screen expo-navigation-bar react-native-background-actions@^4.1.1
+          npx expo install react-native-webview expo-keep-awake expo-secure-store react-native-safe-area-context expo-intent-launcher expo-notifications expo-file-system expo-sharing expo-splash-screen expo-navigation-bar react-native-background-actions@^4.1.1 @react-native-cookies/cookies@6.2.1
           node -e "const f=require('./app.json');f.expo.name='ChiptaBron';f.expo.android={...f.expo.android,package:'uz.bilet.kuzatuv',versionCode:+process.env.GITHUB_RUN_NUMBER};f.expo.version='1.0.'+process.env.GITHUB_RUN_NUMBER;require('fs').writeFileSync('app.json',JSON.stringify(f))"
           cat > bg-plugin.js <<'EOF'
           const { withAndroidManifest } = require('expo/config-plugins');
