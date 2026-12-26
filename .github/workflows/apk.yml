@@ -83,11 +83,6 @@ jobs:
           const end = s.indexOf('public RNCWebView(');
           s = s.slice(0, end) + '@Override\n    protected void onWindowVisibilityChanged(int visibility) {\n        super.onWindowVisibilityChanged(View.VISIBLE);\n    }\n\n    ' + s.slice(end);
           fs.writeFileSync(file, s);
-          const impl = file.replace('RNCWebView.java', 'RNCWebViewManagerImpl.kt'), call = 'webView.clearCache(includeDiskFiles)';
-          let k = fs.readFileSync(impl, 'utf8');
-          if (!k.includes(call)) throw new Error('clearCache o‘zgargan: patch qo‘yilmadi');
-          k = k.replace(call, call + '\n          if (includeDiskFiles) { android.webkit.CookieManager.getInstance().removeAllCookies(null); android.webkit.CookieManager.getInstance().flush() }');
-          fs.writeFileSync(impl, k);
           EOF
           node patch.js
       - name: APK yigʻish
