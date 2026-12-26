@@ -160,7 +160,7 @@ var finish = function(r, status){
   if (hits.length < 3) return;
   var keys = [];
   [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
-  if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); location.reload() }
+  if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' })); location.reload() }
 };
 var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send, xhead = XP.setRequestHeader;
 XP.setRequestHeader = function(k, v){
@@ -177,7 +177,7 @@ window.fetch = function(a, o){
 };
 setInterval(function(){
   if (window.__logging || /pay/i.test(location.pathname) || document.querySelector('input[autocomplete^=cc-]')) return;
-  var stuck = pend.some(function(r){ return !r.keep && Date.now() - r.t > 15000 });
+  var stuck = pend.some(function(r){ return !r.keep && Date.now() - r.t > 300000 });
   if (stuck && once('urx_stuck')) location.reload();
 }, 2000);
 window.__urxLogin = function(u, p){
@@ -800,6 +800,7 @@ export default function App() {
       webs.current[0]?.injectJavaScript(`(function(){var d=${JSON.stringify(tgData.current)};if(d)sessionStorage.setItem('urx_tg',JSON.stringify({t:Date.now(),n:0,u:d}));var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
     }
     setTgAuth(null);
+    freshTg.current = false;
     okSlots.current = []; tries.current = []; lastLogin.current = Date.now();
     setTimeout(() => [1, 2].forEach(reloadSite), 8000);
     return false;
@@ -807,6 +808,7 @@ export default function App() {
 
   // Saytdagi eski sessiyani tozalaydi, aks holda oldingi akkaunt ulanib qoladi
   const signOut = () => {
+    lastOk.current = 0;
     okSlots.current = [];
     [0, 1, 2].forEach(i => webs.current[i]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
@@ -870,7 +872,7 @@ export default function App() {
     if (m.a === 'payremind') { muted = !!m.mute; payRemind(m); }
     if (m.a === 'cred' || m.a === 'forget') { SecureStore.deleteItemAsync('tguser'); SecureStore.deleteItemAsync('tgauth'); }
     if (m.a === 'cred') { badCred.current = false; fails3.current = 0; saveCred(m); }
-    if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
+    if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); freshTg.current = true; signOut(); }
     if (m.a === 'relogin') { badCred.current = false; fails3.current = 0; tries.current = []; lastLogin.current = 0; login(); }
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
@@ -916,8 +918,8 @@ export default function App() {
   const login = async (slot = 0) => {
     // Qo‘lda kirish ochiq yoki sayt parolni rad etgan bo‘lsa, avtomatik urinilmaydi
     if (manualRef.current || badCred.current || slot === syncSlot.current) return;
-    // Sessiya umumiy: bir vaqtda bitta urinish. 3 marta o‘tmasa 5 daqiqa kutadi
-    if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 300000 : 40000)) return;
+    // Urinishlar orasi 5 daqiqa; 3 marta o‘tmasa 30 daqiqa kutadi
+    if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 1800000 : 300000)) return;
     const raw = await SecureStore.getItemAsync('eticket');
     if (!raw) {
       if (await tgContact() && Date.now() - lastTg.current > 120000) { lastTg.current = Date.now(); tgReconnect(); }
@@ -1108,6 +1110,8 @@ export default function App() {
   };
 
   const okSlots = useRef([]);
+  const freshTg = useRef(false); // Uzishdan keyin Telegram cookie tozalanadi
+  const lastOk = useRef(0); // oxirgi tasdiqlangan ulanish vaqti
   const bookedAt = useRef(0);
   const retry = useRef([]);
   // To‘lov sahifasi yangilanmaydi
@@ -1135,6 +1139,7 @@ export default function App() {
     }
     if (m.type === 'state' || m.type === 'needlogin') {
       if (m.login) {
+        lastOk.current = Date.now();
         const first = !okSlots.current.some(Boolean);
         okSlots.current[slot] = true; retry.current[slot] = false; tries.current[0] = 0;
         commitTg();
@@ -1143,6 +1148,9 @@ export default function App() {
         // Sahifa endigina ochilgan bo‘lsa, sessiya tiklanishini kutamiz
         if (Date.now() - (loadedAt.current[slot] || 0) < 8000) return;
         if (siteOpen.current && shown.current === slot) return;
+        // Ulangan akkaunt faqat sessiya yopilgani aniq bo‘lsa (kirish formasi yoki takroriy 401) uzilgan hisoblanadi
+        if (m.type === 'state' && lastOk.current) { toUi({ ...m, login: true }); return; }
+        lastOk.current = 0;
         okSlots.current[slot] = false;
         // Boshqa oynada akkaunt ulangan: bu oyna eskirgan, bir marta yangilanadi
         if (okSlots.current.some(Boolean) && !retry.current[slot]) { retry.current[slot] = true; reloadSite(slot); return; }
@@ -1171,6 +1179,7 @@ export default function App() {
       }
       if (m.result === 'ok') fails3.current = 0;
       if (m.result === 'ok') {
+        lastOk.current = Date.now();
         tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
@@ -1228,7 +1237,7 @@ export default function App() {
           </View>}
           {tgAuth && <View pointerEvents={quietTg ? 'none' : 'auto'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: quietTg ? -1 : 3, opacity: quietTg ? 0 : 1, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
-            <WebView setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
+            <WebView setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ uri: tgAuth }} incognito={freshTg.current} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
               originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => quietTg && r.url.startsWith('tg:') ? false : tgStep(r.url)}
               injectedJavaScript={quietTg ? TG_ACCEPT : 'true;'}
               onNavigationStateChange={n => { if (n.url.includes('tgAuthResult=')) tgStep(n.url); }} />
