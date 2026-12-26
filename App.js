@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState, TextInput, Image, ScrollView, StyleSheet, Modal } from 'react-native';
+import CookieManager from '@react-native-cookies/cookies';
 import * as NavBar from 'expo-navigation-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -94,10 +95,19 @@ const SITE = 'https://eticket.uzrailpass.uz/uz/home';
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
 
 // Saytning cookie oynasidagi "Qabul qilaman" tugmasi o‘zi bosiladi (saytning barcha oynalarida)
+// Saytga tegishli eski sessiyani to‘liq o‘chiradi (urx_ kuzatuv sozlamalari qoladi)
+const WIPE = `(function(){
+if (location.hostname !== 'eticket.uzrailpass.uz') return;
+[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0) s.removeItem(k) }) });
+['urx_tg', 'urx_bearer', 'urx_401', 'urx_expired'].forEach(function(k){ sessionStorage.removeItem(k) });
+try { indexedDB.databases().then(function(l){ l.forEach(function(d){ indexedDB.deleteDatabase(d.name) }) }) } catch (e) {}
+location.replace('/uz/auth/login');
+})(); true;`;
+
 const COOKIE = `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__urxCookie) return;
 window.__urxCookie = true;
-var yes = /^(qabul qilaman|қабул қиламан|принимаю|принять|согласен|i accept|accept|accept all)$/i;
+var yes = /^(roziman|розиман|tushundim|qabul qilish|hammasini qabul qilish|ruxsat berish|принять все|разрешить|allow all|qabul qilaman|қабул қиламан|принимаю|принять|согласен|i accept|accept|accept all)$/i;
 setInterval(function(){
   Array.prototype.forEach.call(document.querySelectorAll('button, a, [role=button]'), function(b){
     if (!yes.test(b.textContent.trim())) return;
@@ -182,14 +192,25 @@ window.__urxLogin = function(u, p){
   var set = function(el, v){ el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); ['input','change','blur'].forEach(function(t){ el.dispatchEvent(new Event(t, { bubbles: true })) }) };
   var type = function(el, v){ el.focus(); el.select(); try { document.execCommand('insertText', false, v) } catch (e) {} el.dispatchEvent(new Event('blur', { bubbles: true })) };
   var q = function(s, root){ return Array.from((root || document).querySelectorAll(s)).filter(vis) };
-  var done = function(r){ clearInterval(iv); window.__logging = false; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'auth', result: r })) };
+  var away = 0;
+  var siteError = function(){ return q('.toast-message, .toast-error, mat-error, .invalid-feedback, [role=alert], .alert-danger, .error-message').map(function(e){ return e.textContent.trim() }).filter(Boolean)[0] || '' };
+  var done = function(r){ clearInterval(iv); window.__logging = false; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'auth', result: r, msg: r === 'ok' ? '' : siteError().slice(0, 160) })) };
   var mail = u.indexOf('@') > 0, digits = u.replace(/\\D/g, '').slice(-9), typed = 0, wait = 0;
   var iv = setInterval(function(){
     var pw = q('input[formcontrolname=password], input[type=password]')[0];
     var form = pw && (pw.closest('form') || document.body);
+    // Kirish formasidagi rozilik va "eslab qolish" belgilari qo‘yiladi
+    if (form) q('input[type=checkbox]', document).forEach(function(c){
+      var box = c.closest('label, mat-checkbox, .form-check, .checkbox') || c.parentElement;
+      if (!c.checked && box && /rozi|shart|oferta|оферт|соглас|услови|agree|terms|cookie|eslab|запомн|remember/i.test(box.textContent)) c.click();
+    });
     if (!sent && !pw && n > 3 && urxIn()) return done('ok');
     if (++n > 45) return done(sent ? 'fail' : urxIn() ? 'ok' : 'noform');
-    if (sent) { if (!pw && (urxIn() || location.pathname.indexOf('/auth') < 0)) done('ok'); return }
+    if (sent) {
+      away = !pw && location.pathname.indexOf('/auth') < 0 && !q('a.login-link').length ? away + 1 : 0;
+      if (!pw && (urxIn() || away >= 6)) done('ok');
+      return;
+    }
     if (!pw) { var a = q('a.login-link')[0]; if (a && n % 6 === 1) a.click(); return }
     var user = q('input', form).filter(function(e){ if (e === pw || /^(password|checkbox|radio|hidden)$/.test(e.type)) return false; var k = (e.getAttribute('formcontrolname') || '') + ' ' + e.type + ' ' + e.placeholder; return mail ? /mail|pochta|login/i.test(k) : /phone|tel|998/i.test(k) })[0];
     if (!user) { var tab = q('button, a, li, div, span').filter(function(e){ return e.textContent.trim().toUpperCase() === (mail ? 'POCHTA' : 'TELEFON') }).pop(); if (tab) tab.click(); return }
@@ -199,7 +220,7 @@ window.__urxLogin = function(u, p){
       else { set(user, mail ? u : digits); set(pw, p) }
       return;
     }
-    var s = q('button, input[type=submit]').filter(function(e){ return /^\\s*(kirish|войти)\\s*$/i.test(e.textContent || e.value) })[0];
+    var s = q('button, input[type=submit]').filter(function(e){ return /^\\s*(kirish|войти|tizimga kirish|log ?in|sign ?in)\\s*$/i.test(e.textContent || e.value) })[0] || (form !== document.body ? q('button[type=submit], input[type=submit]', form)[0] : null);
     if (!s || s.disabled) { if (++wait > 6) { wait = 0; type(user, mail ? u : digits); type(pw, p) } return }
     s.click(); sent = true; n = 5;
   }, 700);
@@ -298,10 +319,11 @@ setInterval(function(){
   idle = 0; sessionStorage.setItem('urx_search', q);
   if (path.indexOf('home') >= 0) search(JSON.parse(q)); else location.href = '/uz/home';
 }, 2000);
-var prev = '', again = 0;
+var prev = '', again = 0, was = false, miss = 0;
 setInterval(function(){
   var el = document.getElementById('ur_msg');
   var ok = urxIn();
+  if (ok) { was = true; miss = 0 } else if (was && ++miss < 4) ok = true; else was = false;
   var s = JSON.stringify({ type: 'state', login: ok, text: el ? el.textContent : '' });
   if (s !== prev || ++again % 7 === 0) { prev = s; window.ReactNativeWebView.postMessage(s) }
 }, 2000);
@@ -800,26 +822,37 @@ export default function App() {
     return false;
   };
 
-  // Saytdagi eski sessiyani tozalaydi, aks holda oldingi akkaunt ulanib qoladi
-  const signOut = () => {
-    okSlots.current = [];
-    [0, 1, 2].forEach(i => webs.current[i]?.injectJavaScript(`(function(){
-      if (location.hostname !== 'eticket.uzrailpass.uz') return;
-      sessionStorage.removeItem('urx_bearer');
-      [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
-      document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
-      location.href = '/uz/auth/login';
-    })(); true;`));
-  };
-  const saveCred = async m => {
-    const raw = await SecureStore.getItemAsync('eticket');
-    const other = raw ? JSON.parse(raw).u !== m.u : okSlots.current.some(Boolean);
-    await SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p }));
-    tries.current = []; lastLogin.current = 0;
-    if (other) { signOut(); setTimeout(() => login(), 3000); } else login();
+  // Ilovani qayta o‘rnatmasdan "toza holat": cookie, kesh va sayt xotirasi o‘chiriladi
+  const resetSession = async () => {
+    if (payData.current) return false;
+    clearInterval(loginTimer.current);
+    okSlots.current = []; tries.current = []; retry.current = []; lastLogin.current = Date.now();
+    badCred.current = false; fails3.current = 0; pendingTg.current = null; tgData.current = null;
+    await CookieManager.clearAll().catch(() => {});
+    [0, 1, 2].forEach(i => { webs.current[i]?.clearCache?.(true); webs.current[i]?.injectJavaScript(WIPE); });
+    await new Promise(ok => setTimeout(ok, 2500));
+    lastLogin.current = 0;
+    return true;
   };
 
-  const openManual = () => {
+  const saveCred = async m => {
+    await SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p }));
+    autoReset.current = false;
+    if (await resetSession()) login();
+  };
+  // Telegram tanlansa, eski parol unga xalaqit bermasligi kerak
+  const startTg = async () => {
+    await Promise.all(['eticket', 'tguser', 'tgauth'].map(k => SecureStore.deleteItemAsync(k).catch(() => {})));
+    if (await resetSession()) openTg(false);
+  };
+  const forget = async () => {
+    await Promise.all(['eticket', 'tguser', 'tgauth'].map(k => SecureStore.deleteItemAsync(k).catch(() => {})));
+    await resetSession();
+  };
+
+  const openManual = async () => {
+    // Ulanmagan bo‘lsa, eski sessiya qoldiqlari qo‘lda kirishga xalaqit bermasin
+    if (!okSlots.current.some(Boolean)) await resetSession();
     clearInterval(loginTimer.current);
     typed.current = null; manualRef.current = true;
     setSite(false); setManual(true);
@@ -835,6 +868,7 @@ export default function App() {
     if (c) await SecureStore.setItemAsync('eticket', JSON.stringify(c));
     else await SecureStore.deleteItemAsync('eticket');
     await SecureStore.deleteItemAsync('tguser');
+    pendingTg.current = null;
     badCred.current = false; tries.current = []; lastLogin.current = Date.now(); okSlots.current = [];
     const data = JSON.stringify({ s: m.session, l: m.local });
     [0, 1, 2].forEach(i => { loadedAt.current[i] = Date.now(); webs.current[i]?.injectJavaScript(`(function(){
@@ -850,11 +884,12 @@ export default function App() {
 
   const onUi = e => {
     const m = parse(e);
-    if (m.a === 'tglogin') openTg(false);
+    if (m.a === 'tglogin') startTg();
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
-      toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
+      if (typeof r.linked === 'boolean') toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
+      else if (m.open && r.error) toUi({ type: 'bot', err: r.error });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
     }).catch(() => m.open && toUi({ type: 'bot', err: 'Server bilan aloqa yo‘q' }));
     if (m.a === 'ticket') tgContact().then(tg => api('/ticket', { ...m, tg }))
@@ -863,10 +898,10 @@ export default function App() {
     if (m.a === 'paycard') openPay(m.slot || 0);
     if (m.a === 'stoppay') stopRemind();
     if (m.a === 'payremind') { muted = !!m.mute; payRemind(m); }
-    if (m.a === 'cred' || m.a === 'forget') { SecureStore.deleteItemAsync('tguser'); SecureStore.deleteItemAsync('tgauth'); }
+    if (m.a === 'cred') { SecureStore.deleteItemAsync('tguser'); SecureStore.deleteItemAsync('tgauth'); }
     if (m.a === 'cred') { badCred.current = false; fails3.current = 0; saveCred(m); }
-    if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
-    if (m.a === 'relogin') { badCred.current = false; fails3.current = 0; tries.current = []; lastLogin.current = 0; login(); }
+    if (m.a === 'forget') forget();
+    if (m.a === 'relogin') { autoReset.current = false; resetSession().then(ok => ok && login()); }
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
@@ -907,6 +942,7 @@ export default function App() {
   const tries = useRef([]);
   // Parol faqat shu telefonda, shifrlangan xotirada saqlanadi
   const lastLogin = useRef(0);
+  const autoReset = useRef(false);
   const loginTimer = useRef(null);
   const login = async (slot = 0) => {
     // Qo‘lda kirish ochiq yoki sayt parolni rad etgan bo‘lsa, avtomatik urinilmaydi
@@ -1158,6 +1194,13 @@ export default function App() {
     if (m.type === 'tguser') saveTg(m.user);
     if (m.type === 'auth') {
       if (manualRef.current) return;
+      // Birinchi muvaffaqiyatsizlik: eski sessiyani tozalab, o‘zi bir marta qayta urinadi
+      if (m.result !== 'ok' && !autoReset.current && !payData.current) {
+        autoReset.current = true;
+        resetSession().then(ok => ok && login());
+        return;
+      }
+      if (m.result === 'ok') autoReset.current = false;
       toUi(m);
       // Sekin sayt ham "fail" berishi mumkin: 3 marta ketma-ket o‘tmasagina to‘xtaydi. Oyna ochilmaydi
       if (m.result === 'fail') {

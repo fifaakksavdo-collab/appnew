@@ -627,7 +627,7 @@ const sec=k=>{S.sec=k;S.open='';S.anim=true;draw();S.anim=false;scrollTo(0,0)};
 
 function kind_(b,t){const i=$i('eu');i.type=t;i.value='';i.placeholder=t=='tel'?'+998 90 123 45 67':'ism@pochta.uz';[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x==b))}
 let connecting=false,retried=false;
-function connect(){const u=v('eu'),p=$i('ep').value,old=!p&&S.hasP&&u==S.eu;if(!u||!(p||old))return warn('Login va parolni kiriting');if(S.eu&&u!=S.eu)S.synced={};S.eu=u;S.hasP=true;S.tg='';S.tgPhoto='';connecting=true;retried=false;S.login=false;clearTimeout(window.cT);window.cT=setTimeout(()=>{if(connecting){connecting=false;warn('Kirish cho‘zilib ketdi. Internetni tekshirib, qayta urining.')}},75000);post(old?{a:'relogin'}:{a:'cred',u,p});$i('ep').value='';warn('Kirilmoqda, biroz kuting')}
+function connect(){const u=v('eu'),p=$i('ep').value,old=!p&&S.hasP&&u==S.eu;if(!u||!(p||old))return warn('Login va parolni kiriting');if(S.eu&&u!=S.eu)S.synced={};S.eu=u;S.hasP=true;S.tg='';S.tgPhoto='';connecting=true;retried=false;S.login=false;clearTimeout(window.cT);window.cT=setTimeout(()=>{if(connecting){connecting=false;warn('Kirish cho‘zilib ketdi. Internetni tekshirib, qayta urining.')}},150000);post(old?{a:'relogin'}:{a:'cred',u,p});$i('ep').value='';warn('Kirilmoqda, biroz kuting')}
 const stField=(id,label)=>`<input type="hidden" id="${id}"><button type="button" class="stf" onclick="stations('${id}')"><small>${label}</small><b id="${id}_t" class="ph">Bekatni tanlang</b></button>`;
 function setSt(id,x){$i(id).value=x;const t=$i(id+'_t');t.textContent=x||'Bekatni tanlang';t.className=x?'':'ph'}
 function swap(){const a=v('from'),b=v('to');setSt('from',b);setSt('to',a)}
@@ -765,7 +765,7 @@ if(e.type=='sync'){flying.delete(e.doc);S.synced=S.synced||{};S.synced[e.doc]=e.
 if(e.type=='check'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w){if(e.phase=='start')w.lastAt=Date.now();else{w.total=(w.total||0)+1;e.ok?w.okN=(w.okN||0)+1:w.errN=(w.errN||0)+1}}}
 if(e.type=='manual'){connecting=false;retried=false;clearTimeout(window.cT);if(e.u&&S.eu&&e.u!=S.eu)S.synced={};S.eu=e.u;S.hasP=!!e.u;S.tg='';S.tgPhoto='';e={type:'auth',result:'ok'};connecting=true}
 if(e.type=='auth'){S.login=e.result=='ok';if(connecting){connecting=false;closeSheet();
-if(e.result!='ok')warn(e.result=='fail'?'Saqlangan parol o‘tmadi. Qo‘lda kiring.':'Saytda kirish oynasi ochilmadi. Internetni tekshirib, qayta urining.')}}
+if(e.result!='ok')warn(e.msg?'Sayt: '+e.msg:e.result=='fail'?'Saqlangan parol o‘tmadi. Qo‘lda kiring.':'Saytda kirish oynasi ochilmadi. Internetni tekshirib, qayta urining.')}}
 if(!retried&&((e.type=='auth'&&e.result=='ok')||(e.type=='state'&&e.login))){retried=true;syncPax(S.people)}
 if(e.type=='state'){S.login=e.login;note=e.text}
 if(e.type=='url'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w)w.url=e.url}if(e.type=='bg')bg=e.on;
