@@ -157,10 +157,21 @@ var finish = function(r, status){
   // Bitta 401 da o‘chirmaymiz: sayt tokenni o‘zi yangilashi mumkin. 30 soniyada 3 marta bo‘lsa tozalanadi
   var hits = JSON.parse(sessionStorage.getItem('urx_401') || '[]').filter(function(t){ return Date.now() - t < 30000 }).concat(Date.now());
   sessionStorage.setItem('urx_401', JSON.stringify(hits));
-  if (hits.length < 3) return;
-  var keys = [];
-  [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
-  if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' })); location.reload() }
+  if (hits.length < 3 || window.__urx401wait) return;
+  // Parallel so‘rovlar birdan 401 beradi: saytga tokenni yangilashga 15 soniya beriladi
+  window.__urx401wait = true;
+  var since = hits[0];
+  setTimeout(function(){
+    window.__urx401wait = false;
+    sessionStorage.removeItem('urx_401');
+    if (+sessionStorage.getItem('urx_bearer') > since) return;
+    // 1-bosqich: tokenlarga tegmasdan sahifa yangilanadi
+    if (Date.now() - (+sessionStorage.getItem('urx_soft') || 0) > 300000) { sessionStorage.setItem('urx_soft', Date.now()); location.reload(); return }
+    // 2-bosqich: yangilash yordam bermadi, eski sessiya tozalanadi
+    var keys = [];
+    [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
+    if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' })); location.reload() }
+  }, 15000);
 };
 var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send, xhead = XP.setRequestHeader;
 XP.setRequestHeader = function(k, v){
