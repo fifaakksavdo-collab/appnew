@@ -40,7 +40,7 @@ function GM_setValue(k, v) {
     step: '', pk: 0, popen: false, tries: 0, btn: null, lastRef: 0, enteredAt: 0, pend: null, okM: 0, booked: false, pay: false, afterN: 0, afterAt: 0
   };
 
-  if ([10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 10;
+  if ([10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 15;
   // Sahifa qayta yuklansa ham taymer saqlanib qoladi
   try { st.lastRef = Number(sessionStorage.getItem('urx_lastRef')) || 0; } catch (e) { /* ignore */ }
 
