@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, Vibration, Alert, PermissionsAndroid, BackHandler, StatusBar, Linking, AppState, TextInput, Image, ScrollView, StyleSheet, Modal } from 'react-native';
-import CookieManager from '@react-native-cookies/cookies';
 import * as NavBar from 'expo-navigation-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -828,7 +827,7 @@ export default function App() {
     clearInterval(loginTimer.current);
     okSlots.current = []; tries.current = []; retry.current = []; lastLogin.current = Date.now();
     badCred.current = false; fails3.current = 0; pendingTg.current = null; tgData.current = null;
-    await CookieManager.clearAll().catch(() => {});
+    // clearCache(true) cookie'larni ham o‘chiradi (apk.yml dagi patch)
     [0, 1, 2].forEach(i => { webs.current[i]?.clearCache?.(true); webs.current[i]?.injectJavaScript(WIPE); });
     await new Promise(ok => setTimeout(ok, 2500));
     lastLogin.current = 0;
