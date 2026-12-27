@@ -334,18 +334,25 @@ setInterval(function(){
 const findScript = q => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
 clearInterval(window.__find);
-var q = ${JSON.stringify(q)}, n = 0, t = 0, opened = false;
+var q = ${JSON.stringify(q)}, n = 0, t = 0, opened = false, vi = 0, before = '', last = '';
+var vars = [q, q.replace(/['ʻʼ‘’]/g, "'"), q.replace(/['ʻʼ‘’]/g, '‘'), q.replace(/['ʻʼ‘’]/g, '’'), q.replace(/['ʻʼ‘’]/g, '')].filter(function(x, i, a){ return a.indexOf(x) === i });
+var names = function(){ return all('.station-list__item').map(function(e){ return e.textContent.trim() }) };
 var all = function(s){ return Array.from(document.querySelectorAll(s)).filter(function(e){ return e.offsetWidth > 0 && !e.closest('#urx') }) };
 var done = function(ok, list){ clearInterval(window.__find); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'stations', q: q, ok: ok, list: list || [] })) };
 window.__find = setInterval(function(){
-  if (++n > 30) return done(t > 0, []);
+  if (++n > 70) return done(t > 0, []);
   var box = all('input').filter(function(e){ return e.type !== 'hidden' && e.type !== 'date' }).pop();
   if (!box) { var st = all('button.search-field--station')[0]; if (st && !opened) { st.click(); opened = true } else if (n % 8 === 0) opened = false; return }
-  if (!t) { box.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, q); ['input','change','keyup'].forEach(function(x){ box.dispatchEvent(new Event(x, { bubbles: true })) }); t = n; return }
+  if (!t) { before = names().join('|'); last = ''; box.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, vars[vi]); ['input','change','keyup'].forEach(function(x){ box.dispatchEvent(new Event(x, { bubbles: true })) }); t = n; return }
   if (n - t < 3) return;
   var key = function(s){ return s.toLowerCase().replace(/['ʻʼ‘’]/g, '') };
-  var list = all('.station-list__item').map(function(e){ return e.textContent.trim() }).filter(function(x){ return key(x).indexOf(key(q)) >= 0 });
-  if (list.length || n - t > 10) done(true, list.slice(0, 30));
+  var list = names(), now = list.join('|');
+  // Sayt ro‘yxati o‘zgarmagan bo‘lsa, faqat nomi mos kelganlari olinadi
+  if (now === before) list = list.filter(function(x){ return key(x).indexOf(key(q)) >= 0 });
+  // Ro‘yxat ikki marta bir xil chiqquncha kutiladi
+  if (now !== last && n - t < 12) { last = now; return }
+  if (list.length && (now !== before || n - t > 7)) return done(true, list.slice(0, 50));
+  if (n - t > 10) { if (++vi < vars.length) t = 0; else done(true, []) }
 }, 400);
 })(); true;`;
 
