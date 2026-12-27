@@ -10,6 +10,7 @@ import * as Notifications from 'expo-notifications';
 import * as FS from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
+import * as Application from 'expo-application';
 import code from './code';
 import ui from './uihtml';
 import VER from './ver';
@@ -888,8 +889,33 @@ export default function App() {
     toUi({ type: 'manual', u: c ? c.u : '' });
   };
 
-  const onUi = e => {
-    const m = parse(e);
+  // Bepul avto-bron serverda tekshiriladi (pasport + Android ID)
+  const freeSeq = useRef([]);
+  const freeBody = (m, use) => ({ dev: Application.getAndroidId(), doc: m.cfg.pax?.[0]?.doc, use });
+
+  const onUi = e => handleUi(parse(e));
+  const handleUi = m => {
+    if (m.a === 'apply') {
+      const n = freeSeq.current[m.slot] = (freeSeq.current[m.slot] || 0) + (m.checked ? 0 : 1);
+      if (m.free && !m.checked && m.cfg.on && m.cfg.book) {
+        api('/free', freeBody(m)).catch(() => ({})).then(r => {
+          // Tekshiruv paytida kuzatuv o‘zgargan bo‘lsa, eski buyruq tashlab yuboriladi
+          if (freeSeq.current[m.slot] !== n) return;
+          if (!r.ok) {
+            if (r.used) toUi({ type: 'freeused' });
+            toUi({ type: 'err', text: r.used ? 'Bepul avto-bron bu qurilma yoki pasportda ishlatilgan' : 'Server bilan aloqa yo‘q: bepul avto-bron o‘chirildi, kuzatuv davom etadi' });
+          }
+          handleUi({ ...m, checked: true, cfg: r.ok ? m.cfg : { ...m.cfg, book: false, allow: 0 } });
+        });
+        return;
+      }
+    }
+    if (m.a === 'card') fetch(SERVER + '/card').then(r => r.json()).then(c => { if (c.card) toUi({ type: 'card', card: c.card, name: c.name }); }).catch(() => {});
+    if (m.a === 'payapp') {
+      // Ilova ochilmasa, Play Market qidiruvi ko‘rsatiladi
+      const store = () => Linking.openURL('market://search?q=' + encodeURIComponent(m.name)).catch(() => {});
+      if (m.pkg) Promise.resolve().then(() => IntentLauncher.openApplication(m.pkg)).catch(store); else store();
+    }
     if (m.a === 'tglogin') openTg();
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
@@ -986,7 +1012,7 @@ export default function App() {
     if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); return; }
     const now = Date.now();
     if (!on.length || now - lastGo.current < 2000) return;
-    const due = on.filter(i => now - (went.current[i] || 0) >= (+cfgs.current[i]?.cfg?.ref || 30) * 1000)
+    const due = on.filter(i => now - (went.current[i] || 0) >= (+cfgs.current[i]?.cfg?.ref || 15) * 1000)
       .sort((x, y) => (went.current[x] || 0) - (went.current[y] || 0));
     if (!due.length) return;
     lastGo.current = went.current[due[0]] = now;
@@ -1170,6 +1196,8 @@ export default function App() {
     // To‘lov oynasi chiqishi bilan bron xabari beriladi (ilova fonda bo‘lsa ham)
     if (m.type === 'booked') {
       bookedAt.current = Date.now();
+      const c = cfgs.current[slot];
+      if (c?.free && c.cfg.book) api('/free', freeBody(c, true)).catch(() => setTimeout(() => api('/free', freeBody(c, true)).catch(() => {}), 5000));
       notify(`Joy band qilindi!${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} To‘lov oynasi ochildi`);
       if (!muted) Vibration.vibrate(VIBRATE);
     }

@@ -22,7 +22,7 @@ function GM_setValue(k, v) {
     names: GM_getValue('names', ''),
     watch: GM_getValue('watch', true),
     train: GM_getValue('train', ''),
-    ref: GM_getValue('ref', 30),
+    ref: GM_getValue('ref', 15),
     sig: GM_getValue('sig2', ''),
     depth: GM_getValue('depth', 4),
     kind: GM_getValue('kind', ''),
@@ -40,7 +40,7 @@ function GM_setValue(k, v) {
     step: '', pk: 0, popen: false, tries: 0, btn: null, lastRef: 0, enteredAt: 0, pend: null, okM: 0, booked: false, pay: false, afterN: 0, afterAt: 0
   };
 
-  if (!(cfg.ref >= 30)) cfg.ref = 30;
+  if (!(cfg.ref >= 10)) cfg.ref = 15;
   // Sahifa qayta yuklansa ham taymer saqlanib qoladi
   try { st.lastRef = Number(sessionStorage.getItem('urx_lastRef')) || 0; } catch (e) { /* ignore */ }
 
@@ -109,7 +109,7 @@ function GM_setValue(k, v) {
       '<label class="c"><input type="checkbox" id="ur_watch"> Joy chiqishini kuzatish</label>' +
       '<label class="r"><span>Turi</span><select id="ur_kind"><option value="">Hammasi</option><option value="afrosiyob|afrosiyab">Afrosiyob</option><option value="sharq">Sharq</option><option value="nasaf">Nasaf</option></select></label>' +
       '<label class="r"><span>Raqami</span><input id="ur_train" placeholder="hammasi"></label>' +
-      '<label class="r"><span>Yangilash</span><select id="ur_ref"><option value="30">30 s</option><option value="60">60 s</option></select></label>' +
+      '<label class="r"><span>Yangilash</span><select id="ur_ref"><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>' +
       '<label class="c"><input type="checkbox" id="ur_auto"> Topilsa o\u2018zi kirsin</label>' +
       '<h4>2. Vagon va narx</h4>' +
       '<label class="r"><span>Vagon</span><select id="ur_cls"><option value="">Hammasi</option><option value="plaskart">Plaskart</option><option value="kupe">Kupe</option><option value="sv">SV</option><option value="o.rindiq">O\u2018rindiqli</option><option value="ekonom">Ekonom</option><option value="biznes">Biznes</option><option value="vip">VIP</option></select></label>' +
@@ -265,7 +265,7 @@ function GM_setValue(k, v) {
   }
   function say(t) { if (msg.textContent !== t) msg.textContent = t; }
   function put(el, html) { if (el.urxHtml !== html) { el.urxHtml = html; el.innerHTML = html; } }
-  function resetRun() { try { sessionStorage.removeItem('urx_car'); } catch (e) { /* ignore */ } st.kept = []; st.splitNow = false; st.shortAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
+  function resetRun() { try { sessionStorage.removeItem('urx_car'); } catch (e) { /* ignore */ } st.kept = []; st.splitNow = false; st.shortAt = 0; st.formAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
   function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; st.discN = 0; }
 
   function setOn(v) {
@@ -286,7 +286,7 @@ function GM_setValue(k, v) {
   $('ur_watch').onchange = function () { cfg.watch = this.checked; GM_setValue('watch', cfg.watch); st.lastRef = 0; };
   $('ur_train').onchange = function () { cfg.train = this.value; GM_setValue('train', cfg.train); };
   $('ur_ref').onchange = function () {
-    cfg.ref = parseInt(this.value, 10) || 30;
+    cfg.ref = parseInt(this.value, 10) || 15;
     GM_setValue('ref', cfg.ref);
   };
   $('ur_auto').onchange = function () { cfg.auto = this.checked; GM_setValue('auto', cfg.auto); st.told = false; };
@@ -1107,7 +1107,12 @@ function syncRun(list) {
       }
     }
     if (own) {
-      if (blocks.length < cfg.n) { say('Yo\u2018lovchi formalari kutilmoqda...'); return; }
+      if (blocks.length < cfg.n) {
+        if (!st.formAt) st.formAt = now;
+        if (now - st.formAt > 15000) stopRun('Saytda ' + cfg.n + ' ta o\u2018rniga ' + blocks.length + ' ta yo\u2018lovchi formasi chiqdi. Saytda o\u2018zingiz davom eting');
+        else say('Yo\u2018lovchi formalari kutilmoqda...');
+        return;
+      }
       if (st.pk < total) { ownTick(blocks[st.pk], cfg.pax[st.pk], now); return; }
     }
     while (!own && st.pk < total && filled(blocks[st.pk])) { st.pk++; st.popen = false; st.tries = 0; }
@@ -1360,7 +1365,9 @@ function syncRun(list) {
     if (onTrains && cfg.on && cfg.watch && !st.learning) { trainsTick(); return; }
     if (!onPage || !cfg.on || st.learning) return;
 
-    var step = isPassengerStep() ? 'pass' : 'seat';
+    // Bitta joy tanlangach forma shu sahifada chiqsa ham, qolgan joylar tanlanadi
+    var more = st.done < cfg.n && mapSeats().length > 0 && document.querySelectorAll('app-pages-passenger-add').length < cfg.n;
+    var step = isPassengerStep() && !more ? 'pass' : 'seat';
     if (step !== st.step) {
       st.step = step; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); st.goN = 0; st.goAt = 0;
     }
