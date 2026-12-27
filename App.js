@@ -154,33 +154,33 @@ var track = function(method, url){ var path = pathOf(url), r = { t: Date.now(), 
 var finish = function(r, status){
   var i = pend.indexOf(r); if (i >= 0) pend.splice(i, 1);
   if (status !== 401 || /auth|login/.test(r.path)) return;
-  // Bitta 401 da o‘chirmaymiz: sayt tokenni o‘zi yangilashi mumkin. 30 soniyada 3 marta bo‘lsa tozalanadi
+  // Token muddati tugaganda bir nechta so‘rov birdan 401 oladi, sayt esa tokenni o‘zi yangilaydi.
+  // Shuning uchun token o‘chirilmaydi: 15 soniyada ham tiklanmasa, sessiya tugagan deb ilovaga aytiladi
   var hits = JSON.parse(sessionStorage.getItem('urx_401') || '[]').filter(function(t){ return Date.now() - t < 30000 }).concat(Date.now());
   sessionStorage.setItem('urx_401', JSON.stringify(hits));
-  if (hits.length < 3 || window.__urx401wait) return;
-  // Parallel so‘rovlar birdan 401 beradi: saytga tokenni yangilashga 15 soniya beriladi
-  window.__urx401wait = true;
-  var since = hits[0];
+  if (hits.length !== 3) return;
   setTimeout(function(){
-    window.__urx401wait = false;
+    if (!sessionStorage.getItem('urx_401')) return;
     sessionStorage.removeItem('urx_401');
-    if (+sessionStorage.getItem('urx_bearer') > since) return;
-    // 1-bosqich: tokenlarga tegmasdan sahifa yangilanadi
-    if (Date.now() - (+sessionStorage.getItem('urx_soft') || 0) > 300000) { sessionStorage.setItem('urx_soft', Date.now()); location.reload(); return }
-    // 2-bosqich: yangilash yordam bermadi, eski sessiya tozalanadi
-    var keys = [];
-    [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) keys.push([s, k]) }) });
-    if (keys.length && once('urx_expired')) { keys.forEach(function(x){ x[0].removeItem(x[1]) }); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' })); location.reload() }
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' }));
   }, 15000);
+};
+// Sayt robot tekshiruvini ketma-ket 3 marta talab qilsa, so‘rovlar to‘xtatiladi
+var risky = 0;
+var risk = function(x){
+  if (x.status >= 200 && x.status < 300 && /trains/.test(pathOf(x.__u))) risky = 0;
+  if (x.status !== 403) return;
+  var t = ''; try { t = x.responseText || '' } catch (e) {}
+  if (t.indexOf('RISK_FLOW') >= 0 && ++risky === 3) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin', why: 'risk' }));
 };
 var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send, xhead = XP.setRequestHeader;
 XP.setRequestHeader = function(k, v){
   var x = this;
   if (String(k).toLowerCase() === 'authorization' && /^bearer .{10,}/i.test(v)) x.addEventListener('loadend', function(){
-    if (x.status >= 200 && x.status < 300) sessionStorage.setItem('urx_bearer', Date.now()); else if (x.status === 401) sessionStorage.removeItem('urx_bearer') });
+    if (x.status >= 200 && x.status < 300) { sessionStorage.setItem('urx_bearer', Date.now()); sessionStorage.removeItem('urx_401') } else if (x.status === 401) { sessionStorage.removeItem('urx_bearer'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'dead', t: String(v).slice(7) })) } });
   return xhead.apply(this, arguments) };
 XP.open = function(m, u){ this.__m = m; this.__u = String(u); return xopen.apply(this, arguments) };
-XP.send = function(){ var x = this, r = track(x.__m, x.__u); x.addEventListener('loadend', function(){ finish(r, x.status) }); return xsend.apply(this, arguments) };
+XP.send = function(){ var x = this, r = track(x.__m, x.__u); x.addEventListener('loadend', function(){ finish(r, x.status); risk(x) }); return xsend.apply(this, arguments) };
 var ofetch = window.fetch;
 window.fetch = function(a, o){
   var r = track((o && o.method) || (a && a.method), (a && a.url) || String(a));
@@ -314,12 +314,18 @@ setInterval(function(){
   idle = 0; sessionStorage.setItem('urx_search', q);
   if (path.indexOf('home') >= 0) search(JSON.parse(q)); else location.href = '/uz/home';
 }, 2000);
-var prev = '', again = 0;
+var prev = '', again = 0, sessN = 0;
 setInterval(function(){
   var el = document.getElementById('ur_msg');
   var ok = urxIn();
   var s = JSON.stringify({ type: 'state', login: ok, text: el ? el.textContent : '' });
   if (s !== prev || ++again % 7 === 0) { prev = s; window.ReactNativeWebView.postMessage(s) }
+  // Sayt kalitni sessionStorage'da saqlaydi, u ilova yopilganda o‘chadi: ilovaga nusxasi beriladi
+  var tk = sessionStorage.getItem('token');
+  if (tk && tk.indexOf('eyJ') === 0 && ++sessN % 7 === 1) {
+    var d = {}; ['token','user','userId','username','loginService'].forEach(function(k){ var v = sessionStorage.getItem(k); if (v !== null) d[k] = v });
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'sess', d: d }));
+  }
 }, 2000);
 })(); true;`;
 
@@ -347,23 +353,10 @@ window.__find = setInterval(function(){
 const PASSENGERS = 'https://eticket.uzrailpass.uz/uz/cabinet/passengers';
 const FILL = code.slice(code.indexOf('/*FILL*/'), code.indexOf('/*ENDFILL*/'));
 const SYNC = code.slice(code.indexOf('/*SYNC*/'), code.indexOf('/*ENDSYNC*/'));
-// Kirish funksiyasi fon sahifasining o‘zida ham ishlashi uchun INJECT ichidan olinadi
-const LOGIN = INJECT.slice(INJECT.indexOf('var urxIn ='), INJECT.indexOf('// Javobsiz qolgan')) + INJECT.slice(INJECT.indexOf('window.__urxLogin ='), INJECT.indexOf('var search ='));
-// Ko‘rinmas Telegram oynasida "Qabul qilish" tugmasi bosiladi
-const TG_ACCEPT = `(function(){
-if (location.hostname !== 'oauth.telegram.org') return;
-var n = 0, iv = setInterval(function(){
-  var b = Array.from(document.querySelectorAll('button, a')).filter(function(x){ return /^(accept|allow|confirm|принять|разрешить|подтвердить|tasdiqlash|ruxsat berish)$/i.test(x.textContent.trim()) })[0];
-  if (b) { b.click(); clearInterval(iv) } else if (++n > 30) clearInterval(iv);
-}, 500);
-})(); true;`;
-// Qo‘lda kirish oynasi: avval eskirgan sessiya tozalanadi (bir marta)
-const MANUAL_CLEAN = `(function(){
-if (location.hostname !== 'eticket.uzrailpass.uz' || sessionStorage.getItem('urx_clean')) return;
-sessionStorage.setItem('urx_clean', '1');
-[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
-document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
-})(); true;`;
+// Foydalanuvchi "Uzish" yoki "Qo‘lda kirish"ni bosganda sayt ma’lumoti to‘liq tozalanadi (cookie'larni wipe oynasi o‘chiradi)
+const CLEAR = `localStorage.clear();
+Object.keys(sessionStorage).forEach(function(k){ if (k.indexOf('urx') !== 0 || /^urx_(bearer|401|tg)$/.test(k)) sessionStorage.removeItem(k) });
+if (window.indexedDB && indexedDB.databases) indexedDB.databases().then(function(l){ l.forEach(function(d){ indexedDB.deleteDatabase(d.name) }) }).catch(function(){});`;
 // Foydalanuvchi o‘zi kiradi; kirish amalga oshgani kuzatiladi
 const MANUAL = COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__manual) return;
@@ -390,13 +383,6 @@ window.__check = function(force){
   } else if (force) post({ type: 'notyet' });
 };
 var iv = setInterval(window.__check, 1000);
-})(); true;`;
-// Sayt login so‘rayapti, demak eski token yaroqsiz: tozalab, qaytadan kiriladi
-const loginScript = (u, p) => `(function(){
-if (location.hostname !== 'eticket.uzrailpass.uz') return;
-[localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ var ts = String(s.getItem(k)).match(/eyJ[\\w-]+\\.eyJ[\\w-]+\\./g); if (k.indexOf('urx') === 0 || !ts) return; try { if (ts.every(function(t){ var x = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp; return x && x * 1000 < Date.now() })) s.removeItem(k) } catch (e) {} }) });
-${LOGIN}
-window.__urxLogin(${JSON.stringify(u)}, ${JSON.stringify(p)});
 })(); true;`;
 const syncScript = list => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz' || window.__sync) return;
@@ -640,9 +626,10 @@ export default function App() {
   manualRef.current = manual;
   const manualWeb = useRef(null);
   const typed = useRef(null);
-  const badCred = useRef(false);
-  const fails3 = useRef(0);
-  const [quietTg, setQuietTg] = useState(false);
+  const [wipe, setWipe] = useState(0); // har oshganda barcha cookie (HttpOnly ham) o‘chadi
+  const gone = useRef(false); // sessiya tugagan: foydalanuvchi o‘zi kirmaguncha saytga so‘rov yuborilmaydi
+  const signing = useRef(0); // foydalanuvchi kirayotgan payt: shu vaqtgacha "uzildi" deyilmaydi
+  const paused = useRef([]); // kirilgach davom etadigan kuzatuvlar
   // Hamrohlar alohida oynada emas, 3 ta oynadan birida qo‘shiladi
   const syncSlot = useRef(null);
   const resume = useRef(false);
@@ -654,8 +641,6 @@ export default function App() {
   const queue = useRef([]);
   const current = useRef([]);
   const busy = useRef(false);
-  const waitAuth = useRef(null);
-  const authTries = useRef(0);
   const [skin, setSkin] = useState({ night: false, bg: '#F1F6FF', accent: '#0A34A8', accent2: '#1668E8', card: '#FFFFFF' });
   const [lookup, setLookup] = useState(false);
   const finder = useRef(null);
@@ -748,13 +733,11 @@ export default function App() {
     pendingTg.current = null;
     SecureStore.setItemAsync('tguser', t.name).then(() => toUi({ type: 'tguser', ...t })).catch(() => {});
   };
-  const lastTg = useRef(0);
   const tgBot = useRef('uzrailpass_bot');
   const tgData = useRef(null);
   const saveTg = u => {
     if (!u || !u.id) return;
     tgData.current = u;
-    SecureStore.setItemAsync('tgauth', JSON.stringify(u)).catch(() => {});
     const name = /^\w{3,32}$/.test(u.username || '') ? '@' + u.username : `ID ${Number(u.id)} (username yo‘q)`;
     const photo = /^https:\/\/t\.me\/[^"'<>\s]+$/.test(u.photo_url || '') ? u.photo_url : '';
     pendingTg.current = { name, photo };
@@ -773,8 +756,9 @@ export default function App() {
   const api = (path, body) => fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
 
   // Telegram orqali kirish: faqat Telegram oynasi ko‘rinadi, sayt fonda qabul qiladi
-  const openTg = async (quiet = false) => {
-    setQuietTg(quiet);
+  const openTg = async () => {
+    // Oldingi kirishdan biror narsa qolgan bo‘lsa, "Qo‘lda kirish"dagidek avval tozalanadi
+    if (gone.current || saved.current || okSlots.current.some(Boolean)) { signOut(); await new Promise(ok => setTimeout(ok, 1500)); }
     const origin = 'https://eticket.uzrailpass.uz';
     const q = `origin=${encodeURIComponent(origin)}&return_to=${encodeURIComponent(origin + '/uz/auth/login')}&request_access=write`;
     try {
@@ -782,65 +766,102 @@ export default function App() {
       const id = (html.match(/TWidgetLogin\.init\(\s*['"][^'"]*['"]\s*,\s*(\d+)/) || html.match(/bot_id["'=:\s]+(\d+)/) || html.match(/data-bot-id="(\d+)"/) || html.match(/auth\?bot_id=(\d+)/) || [])[1];
       if (!id) throw new Error('bot_id');
       setTgAuth(`https://oauth.telegram.org/auth?bot_id=${id}&${q}`);
-    } catch { if (!quiet) Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
-  };
-  // Telegram sessiyasi uzilsa oyna ko‘rsatilmaydi: 1) saqlangan ruxsat, 2) ko‘rinmas tasdiqlash
-  const tgReconnect = async () => {
-    const saved = await SecureStore.getItemAsync('tgauth').catch(() => null);
-    if (saved) webs.current[0]?.injectJavaScript(`(function(){
-      if (location.hostname !== 'eticket.uzrailpass.uz') return;
-      sessionStorage.setItem('urx_tg', JSON.stringify({ t: Date.now(), n: 0, u: ${saved} }));
-      location.href = '/uz/auth/login';
-    })(); true;`);
-    setTimeout(() => {
-      if (okSlots.current.some(Boolean)) return;
-      openTg(true);
-      setTimeout(() => {
-        if (okSlots.current.some(Boolean)) return;
-        setTgAuth(null);
-        notify('Akkauntga kirib bo‘lmadi. Profilda Telegram orqali bir marta tasdiqlang');
-      }, 30000);
-    }, saved ? 20000 : 0);
+    } catch { Alert.alert('Telegram', 'Telegram orqali kirish ochilmadi. Telefon yoki pochta orqali kiring.'); }
   };
   // true: manzilni Telegram oynasi ochaveradi
   const tgStep = url => {
     if (url.startsWith('tg:')) { Linking.openURL(url).catch(() => Alert.alert('Telegram', 'Telegram ilovasi topilmadi')); return false; }
     if (!url.startsWith('https://eticket.uzrailpass.uz/')) return true;
     if (url.includes('tgAuthResult=')) {
+      dropSess();
       tgFromUrl(url);
       webs.current[0]?.injectJavaScript(`(function(){var d=${JSON.stringify(tgData.current)};if(d)sessionStorage.setItem('urx_tg',JSON.stringify({t:Date.now(),n:0,u:d}));var u=${JSON.stringify(url)};if(location.href.split('#')[0]===u.split('#')[0]){location.hash=u.split('#')[1]||'';location.reload()}else location.href=u})(); true;`);
     }
     setTgAuth(null);
-    freshTg.current = false;
-    okSlots.current = []; tries.current = []; lastLogin.current = Date.now();
+    okSlots.current = []; startSign();
     setTimeout(() => [1, 2].forEach(reloadSite), 8000);
     return false;
   };
 
-  // Saytdagi eski sessiyani tozalaydi, aks holda oldingi akkaunt ulanib qoladi
-  const signOut = () => {
-    lastOk.current = 0;
-    okSlots.current = [];
-    [0, 1, 2].forEach(i => webs.current[i]?.injectJavaScript(`(function(){
+  // Joriy kirish telefonning shifrlangan xotirasida turadi. Ilova yopilsa yoki internet uzilib sayt o‘zi chiqarib
+  // yuborsa, o‘sha kirish tiklanadi. Sayt rad etgan (401) yoki muddati tugagan kirish ishlatilmaydi
+  const saved = useRef(null);
+  const deadTok = useRef('');
+  const restoredAt = useRef([]);
+  const keepSess = d => {
+    if (!d?.token || d.token === deadTok.current || d.token === saved.current?.token) return;
+    saved.current = d; restoredAt.current = [];
+    SecureStore.setItemAsync('sess', JSON.stringify(d)).catch(() => {});
+  };
+  const dropSess = () => { saved.current = null; SecureStore.deleteItemAsync('sess').catch(() => {}); };
+  useEffect(() => {
+    SecureStore.getItemAsync('sess').then(raw => { if (raw && !saved.current && !gone.current) saved.current = JSON.parse(raw); }).catch(() => {});
+  }, []);
+  const restore = slot => {
+    if (!saved.current || gone.current || manualRef.current || payData.current?.slot === slot || (siteOpen.current && shown.current === slot)) return false;
+    let exp = 0;
+    try { exp = JSON.parse(atob(saved.current.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp || 0; } catch {}
+    if (exp * 1000 < Date.now() + 30000) { dropSess(); return false; }
+    if (Date.now() - (restoredAt.current[slot] || 0) < 60000) return false;
+    restoredAt.current[slot] = loadedAt.current[slot] = Date.now();
+    webs.current[slot]?.injectJavaScript(`(function(){
+      if (location.hostname !== 'eticket.uzrailpass.uz' || sessionStorage.getItem('token')) return;
+      var d = ${JSON.stringify(saved.current)};
+      Object.keys(d).forEach(function(k){ sessionStorage.setItem(k, d[k]) });
+      location.href = '/uz/home';
+    })(); true;`);
+    return true;
+  };
+
+  const startSign = () => { gone.current = false; signing.current = Date.now() + 75000; };
+  // Kuzatuvlar to‘xtaydi va kirilgach davom etishi uchun eslab qolinadi
+  const halt = (js = '') => {
+    gone.current = true; signing.current = 0; dropSess();
+    clearInterval(loginTimer.current);
+    paused.current = [0, 1, 2].filter(i => active.current[i] || paused.current.includes(i));
+    active.current = []; okSlots.current = []; lastOk.current = 0;
+    [0, 1, 2].forEach(i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
-      sessionStorage.removeItem('urx_bearer');
-      [localStorage, sessionStorage].forEach(function(s){ Object.keys(s).forEach(function(k){ if (k.indexOf('urx') !== 0 && String(s.getItem(k)).indexOf('eyJ') >= 0) s.removeItem(k) }) });
-      document.cookie.split(';').forEach(function(c){ document.cookie = c.split('=')[0].trim() + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' });
-      location.href = '/uz/auth/login';
+      ${js}
+      sessionStorage.setItem('urx_on', 'false');
+      if (!/pay/i.test(location.pathname)) location.href = '/uz/home';
     })(); true;`));
+    toUi({ type: 'state', login: false, text: '' });
+  };
+  // Sessiya tugadi: bir marta xabar beriladi, ilova o‘zi qayta kirishga urinmaydi
+  const expire = why => {
+    if (gone.current || Date.now() < signing.current) return;
+    halt();
+    const text = why === 'risk' ? 'Sayt robot tekshiruvini so‘radi, kuzatuv to‘xtatildi. Birozdan keyin Profilda “Qo‘lda kirish”ni bosing'
+      : 'Akkaunt sessiyasi tugadi, kuzatuv to‘xtab turibdi. Profilda qayta kiring, kuzatuv o‘zi davom etadi';
+    notify(text); toUi({ type: 'err', text });
+  };
+  const resumeWatch = () => {
+    const list = paused.current;
+    paused.current = [];
+    list.forEach(i => {
+      if (!cfgs.current[i]) return;
+      if (i === syncSlot.current) { resume.current = true; return; }
+      active.current[i] = true; applyCfg(cfgs.current[i]);
+    });
+  };
+  const signOut = () => {
+    gone.current = true; dropSess();
+    setWipe(n => n + 1);
+    setTimeout(() => halt(CLEAR), 400);
   };
   const saveCred = async m => {
     const raw = await SecureStore.getItemAsync('eticket');
     const other = raw ? JSON.parse(raw).u !== m.u : okSlots.current.some(Boolean);
     await SecureStore.setItemAsync('eticket', JSON.stringify({ u: m.u, p: m.p }));
-    tries.current = []; lastLogin.current = 0;
     if (other) { signOut(); setTimeout(() => login(), 3000); } else login();
   };
 
   const openManual = () => {
-    clearInterval(loginTimer.current);
-    typed.current = null; manualRef.current = true;
-    setSite(false); setManual(true);
+    typed.current = null;
+    setSite(false); signOut();
+    // Tozalash tugagach ochiladi: login sahifasi ochilgandan keyin hech narsa o‘chirilmaydi
+    setTimeout(() => setManual(true), 1500);
   };
   const onManual = async e => {
     const m = parse(e);
@@ -853,7 +874,8 @@ export default function App() {
     if (c) await SecureStore.setItemAsync('eticket', JSON.stringify(c));
     else await SecureStore.deleteItemAsync('eticket');
     await SecureStore.deleteItemAsync('tguser');
-    badCred.current = false; tries.current = []; lastLogin.current = Date.now(); okSlots.current = [];
+    okSlots.current = []; startSign();
+    keepSess(['token', 'user', 'userId', 'username', 'loginService'].reduce((o, k) => (m.session?.[k] == null ? o : { ...o, [k]: m.session[k] }), {}));
     const data = JSON.stringify({ s: m.session, l: m.local });
     [0, 1, 2].forEach(i => { loadedAt.current[i] = Date.now(); webs.current[i]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
@@ -868,7 +890,7 @@ export default function App() {
 
   const onUi = e => {
     const m = parse(e);
-    if (m.a === 'tglogin') openTg(false);
+    if (m.a === 'tglogin') openTg();
     if (m.a === 'manual') openManual();
     if (m.a === 'notify') api('/notify', m).catch(() => {});
     if (m.a === 'bot') api('/link', { key: m.key }).then(r => {
@@ -881,10 +903,10 @@ export default function App() {
     if (m.a === 'paycard') openPay(m.slot || 0);
     if (m.a === 'stoppay') stopRemind();
     if (m.a === 'payremind') { muted = !!m.mute; payRemind(m); }
-    if (m.a === 'cred' || m.a === 'forget') { SecureStore.deleteItemAsync('tguser'); SecureStore.deleteItemAsync('tgauth'); }
-    if (m.a === 'cred') { badCred.current = false; fails3.current = 0; saveCred(m); }
-    if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); freshTg.current = true; signOut(); }
-    if (m.a === 'relogin') { badCred.current = false; fails3.current = 0; tries.current = []; lastLogin.current = 0; login(); }
+    if (m.a === 'cred' || m.a === 'forget') { SecureStore.deleteItemAsync('tguser'); }
+    if (m.a === 'cred') saveCred(m);
+    if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
+    if (m.a === 'relogin') login();
     if (m.a === 'bg') toggleBg();
     if (m.a === 'order' || m.a === 'status') tgContact().then(tg => fetch(SERVER + '/' + m.a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg }) }))
       .then(r => r.json()).then(r => toUi({ ...r, type: m.a, plan: m.plan })).catch(() => toUi({ type: 'ordererr' }));
@@ -898,6 +920,8 @@ export default function App() {
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') {
       cfgs.current[m.slot] = m; fails.current[m.slot] = 0; held.current[m.slot] = 0;
+      paused.current = paused.current.filter(i => i !== m.slot);
+      if (gone.current && m.cfg.on) { paused.current.push(m.slot); toUi({ type: 'err', text: 'Avval Profilda akkauntga kiring, kuzatuv shundan keyin boshlanadi' }); return; }
       // Oynada hamroh qo‘shilayotgan bo‘lsa, kuzatuv u tugagach boshlanadi
       if (m.slot === syncSlot.current) resume.current = !!m.cfg.on;
       else { active.current[m.slot] = !!m.cfg.on; applyCfg(m); }
@@ -922,29 +946,21 @@ export default function App() {
     }
   };
 
-  const tries = useRef([]);
   // Parol faqat shu telefonda, shifrlangan xotirada saqlanadi
-  const lastLogin = useRef(0);
   const loginTimer = useRef(null);
-  const login = async (slot = 0) => {
-    // Qo‘lda kirish ochiq yoki sayt parolni rad etgan bo‘lsa, avtomatik urinilmaydi
-    if (manualRef.current || badCred.current || slot === syncSlot.current) return;
-    // Urinishlar orasi 5 daqiqa; 3 marta o‘tmasa 30 daqiqa kutadi
-    if (Date.now() - lastLogin.current < ((tries.current[0] || 0) >= 3 ? 1800000 : 300000)) return;
+  // Faqat foydalanuvchi "Kirish"ni bosganda, bir marta ishlaydi
+  const login = async () => {
+    const slot = [0, 1, 2].find(i => i !== syncSlot.current && payData.current?.slot !== i);
     const raw = await SecureStore.getItemAsync('eticket');
-    if (!raw) {
-      if (await tgContact() && Date.now() - lastTg.current > 120000) { lastTg.current = Date.now(); tgReconnect(); }
-      return;
-    }
+    if (manualRef.current || slot === undefined || !raw) return;
     const { u, p } = JSON.parse(raw);
-    lastLogin.current = Date.now();
-    tries.current[0] = (tries.current[0] || 0) + 1;
+    startSign();
     // Sahifa hali yuklanmagan bo‘lsa, kirish boshlanguncha har 2 soniyada qayta yuboriladi
     clearInterval(loginTimer.current);
     let k = 0;
     const send = () => {
       if (++k > 20) {
-        clearInterval(loginTimer.current); lastLogin.current = 0;
+        clearInterval(loginTimer.current); gone.current = true;
         toUi({ type: 'auth', result: 'noform' });
         return;
       }
@@ -970,7 +986,7 @@ export default function App() {
     if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); return; }
     const now = Date.now();
     if (!on.length || now - lastGo.current < 2000) return;
-    const due = on.filter(i => now - (went.current[i] || 0) >= (+cfgs.current[i]?.cfg?.ref || 10) * 1000)
+    const due = on.filter(i => now - (went.current[i] || 0) >= (+cfgs.current[i]?.cfg?.ref || 30) * 1000)
       .sort((x, y) => (went.current[x] || 0) - (went.current[y] || 0));
     if (!due.length) return;
     lastGo.current = went.current[due[0]] = now;
@@ -994,22 +1010,8 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  // Akkaunt uzilgan bo‘lsa, ilova o‘zi qayta kirishga urinaveradi
-  useEffect(() => {
-    const t = setInterval(() => {
-      if (!loadedAt.current.length || okSlots.current.some(Boolean) || payData.current || siteOpen.current) return;
-      const slot = [0, 1, 2].find(i => Date.now() - (held.current[i] || 0) > 720000);
-      if (slot !== undefined) loginRef.current(slot);
-    }, 20000);
-    return () => clearInterval(t);
-  }, []);
-  // Ilovaga qaytganda akkaunt uzilgan bo‘lsa, qayta kiriladi
-  const loginRef = useRef(login);
-  loginRef.current = login;
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', s => { if (s === 'active' && !okSlots.current.some(Boolean)) loginRef.current(); });
-    return () => sub.remove();
-  }, []);
+  // Eski versiya saqlab qolgan Telegram ruxsati o‘chiriladi
+  useEffect(() => { SecureStore.deleteItemAsync('tgauth').catch(() => {}); }, []);
 
   // PDF telefondagi tanlangan papkaga saqlanadi (papka bir marta so‘raladi)
   const saveToPhone = async (uri, name) => {
@@ -1058,7 +1060,7 @@ export default function App() {
   const watchStall = () => { clearTimeout(stall.current); stall.current = setTimeout(() => failSync('Hamrohlar sahifasi javob bermadi. Internetni tekshirib, qayta urinib ko‘ring.'), 120000); };
   const startSync = () => {
     if (!queue.current.length) return;
-    busy.current = true; jobErr.current = ''; authTries.current = 0;
+    busy.current = true; jobErr.current = '';
     current.current = queue.current.splice(0);
     if (syncSlot.current === null) {
       const slot = pickSlot();
@@ -1084,7 +1086,6 @@ export default function App() {
   };
 
   const failSync = msg => {
-    clearTimeout(waitAuth.current); waitAuth.current = null;
     current.current.forEach(p => toUi({ type: 'sync', doc: p.doc, ok: false, msg }));
     queue.current.forEach(p => toUi({ type: 'sync', doc: p.doc, ok: false, msg }));
     current.current = []; queue.current = [];
@@ -1095,24 +1096,9 @@ export default function App() {
   const onSync = e => {
     const m = parse(e);
     if (m.type === 'sync') { watchStall(); toUi(m); current.current = current.current.filter(p => p.doc !== m.doc); if (!m.ok) jobErr.current = m.msg; }
-    // Kirilmagan: avval akkauntga kiriladi, keyin qolgan yo‘lovchilar davom etadi
     if (m.type === 'syncauth') {
-      if (++authTries.current > 2) return failSync('Saytda akkauntga kirib bo‘lmadi.');
-      SecureStore.getItemAsync('eticket').then(raw => {
-        if (!raw) {
-          return failSync('Akkaunt uzilgan. Profil bo‘limida qayta kiring, so‘ng yo‘lovchini yana qo‘shing.');
-        }
-        const { u, p } = JSON.parse(raw);
-        clearTimeout(waitAuth.current);
-        waitAuth.current = setTimeout(() => failSync('Kirish 60 soniyada tugamadi. Internetni tekshiring.'), 60000);
-        webs.current[syncSlot.current]?.injectJavaScript(loginScript(u, p));
-      });
-    }
-    // Fon sahifasidagi kirish natijasi
-    if (m.type === 'auth' && waitAuth.current) {
-      if (m.result !== 'ok') return failSync(m.result === 'fail' ? 'Sayt login yoki parolni qabul qilmadi.' : 'Saytda kirish oynasi ochilmadi.');
-      clearTimeout(waitAuth.current); waitAuth.current = null;
-      openPassengers();
+      failSync('Akkaunt uzilgan. Profil bo‘limida qayta kiring, so‘ng yo‘lovchini yana qo‘shing.');
+      return expire();
     }
     if (m.type !== 'syncdone') return;
     clearTimeout(stall.current);
@@ -1121,7 +1107,6 @@ export default function App() {
   };
 
   const okSlots = useRef([]);
-  const freshTg = useRef(false); // Uzishdan keyin Telegram cookie tozalanadi
   const lastOk = useRef(0); // oxirgi tasdiqlangan ulanish vaqti
   const bookedAt = useRef(0);
   const retry = useRef([]);
@@ -1144,29 +1129,42 @@ export default function App() {
 
   const onSite = slot => e => {
     const m = { ...parse(e), slot };
+    if (m.type === 'sess') { if (!gone.current) keepSess(m.d); return; }
+    if (m.type === 'dead') { deadTok.current = m.t; if (saved.current?.token === m.t) dropSess(); return; }
     if (slot === syncSlot.current) {
-      if (['sync', 'syncauth', 'syncdone'].includes(m.type) || (m.type === 'auth' && waitAuth.current)) return onSync(e);
+      if (['sync', 'syncauth', 'syncdone'].includes(m.type)) return onSync(e);
       if (['state', 'needlogin', 'search', 'auth'].includes(m.type)) return;
     }
+    // Foydalanuvchi ochiq turgan sayt oynasining o‘zida kirgan bo‘lsa ham qabul qilinadi
+    if (gone.current && m.login && siteOpen.current && shown.current === slot) startSign();
+    if (gone.current && (m.type === 'state' || m.type === 'needlogin')) {
+      if (m.type === 'state') toUi({ ...m, login: false });
+      return;
+    }
+    if (m.type === 'state' && !m.login && restore(slot)) return;
     if (m.type === 'state' || m.type === 'needlogin') {
       if (m.login) {
         lastOk.current = Date.now();
         const first = !okSlots.current.some(Boolean);
-        okSlots.current[slot] = true; retry.current[slot] = false; tries.current[0] = 0;
+        okSlots.current[slot] = true; retry.current[slot] = false;
         commitTg();
-        if (first) [0, 1, 2].forEach(i => i !== slot && !okSlots.current[i] && reloadSite(i));
+        const back = paused.current;
+        if (back.length) resumeWatch();
+        if (first) [0, 1, 2].forEach(i => i !== slot && !back.includes(i) && !okSlots.current[i] && reloadSite(i));
       } else {
+        if (m.why === 'risk') return expire('risk');
         // Sahifa endigina ochilgan bo‘lsa, sessiya tiklanishini kutamiz
         if (Date.now() - (loadedAt.current[slot] || 0) < 8000) return;
         if (siteOpen.current && shown.current === slot) return;
         // Ulangan akkaunt faqat sessiya yopilgani aniq bo‘lsa (kirish formasi yoki takroriy 401) uzilgan hisoblanadi
         if (m.type === 'state' && lastOk.current) { toUi({ ...m, login: true }); return; }
-        lastOk.current = 0;
         okSlots.current[slot] = false;
         // Boshqa oynada akkaunt ulangan: bu oyna eskirgan, bir marta yangilanadi
         if (okSlots.current.some(Boolean) && !retry.current[slot]) { retry.current[slot] = true; reloadSite(slot); return; }
         okSlots.current = [];
-        login(slot);
+        if (m.type === 'needlogin') { expire(); return; }
+        // Ilova ochilganda saqlangan akkaunt uzilgan bo‘lsa, kuzatuv bekorga ishlamaydi
+        if (active.current.some(Boolean)) Promise.all([SecureStore.getItemAsync('eticket'), tgContact()]).then(a => a.some(Boolean) && !okSlots.current.some(Boolean) && expire()).catch(() => {});
       }
     }
     // To‘lov oynasi chiqishi bilan bron xabari beriladi (ilova fonda bo‘lsa ham)
@@ -1183,15 +1181,10 @@ export default function App() {
     if (m.type === 'auth') {
       if (manualRef.current) return;
       toUi(m);
-      // Sekin sayt ham "fail" berishi mumkin: 3 marta ketma-ket o‘tmasagina to‘xtaydi. Oyna ochilmaydi
-      if (m.result === 'fail') {
-        clearInterval(loginTimer.current);
-        if (++fails3.current >= 3) { badCred.current = true; notify('Akkauntga kirib bo‘lmadi. Profilda login va parolni tekshiring'); }
-      }
-      if (m.result === 'ok') fails3.current = 0;
+      // Qayta urinilmaydi: foydalanuvchi "Qo‘lda kirish"ni ochadi
+      if (m.result !== 'ok') { clearInterval(loginTimer.current); gone.current = true; signing.current = 0; }
       if (m.result === 'ok') {
         lastOk.current = Date.now();
-        tries.current[0] = 0;
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
         if (active.current[slot] && cfgs.current[slot]) applyCfg(cfgs.current[slot]);
       }
@@ -1223,6 +1216,7 @@ export default function App() {
               domStorageEnabled sharedCookiesEnabled setSupportMultipleWindows={false} scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
               onNavigationStateChange={n => { tgFromUrl(n.url); if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
           </View>)}
+          {wipe > 0 && <View style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}><WebView key={wipe} incognito source={{ html: '<p></p>' }} /></View>}
           {lookup && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>
             <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
               injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100';true;"} onLoadEnd={runFind}
@@ -1238,19 +1232,19 @@ export default function App() {
           {manual && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, backgroundColor: '#fff' }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, backgroundColor: skin.accent }}>
               <Pressable onPress={() => setManual(false)}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
+              <Pressable onPress={() => Linking.openURL('https://eticket.uzrailpass.uz/uz/home').catch(() => {})}><Text style={{ color: '#fff' }}>Brauzerda ochish</Text></Pressable>
               <Pressable onPress={() => manualWeb.current?.injectJavaScript('window.__check && window.__check(true); true;')}><Text style={{ color: '#fff', fontWeight: '700' }}>✓ Kirdim</Text></Pressable>
             </View>
             <Text style={{ paddingHorizontal: 16, paddingVertical: 6, fontSize: 12, color: '#475569' }}>Qayta ulanish uchun login va parol faqat shu telefonda shifrlab saqlanadi.</Text>
             <WebView ref={manualWeb} source={{ uri: 'https://eticket.uzrailpass.uz/uz/auth/login' }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
               setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} originWhitelist={['https://*', 'tg://*']}
               onShouldStartLoadWithRequest={r => { if (!r.url.startsWith('tg:')) return true; Linking.openURL(r.url).catch(() => {}); return false; }}
-              injectedJavaScriptBeforeContentLoaded={MANUAL_CLEAN} injectedJavaScript={MANUAL} onMessage={onManual} />
+              injectedJavaScript={MANUAL} onMessage={onManual} />
           </View>}
-          {tgAuth && <View pointerEvents={quietTg ? 'none' : 'auto'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: quietTg ? -1 : 3, opacity: quietTg ? 0 : 1, backgroundColor: '#fff' }}>
+          {tgAuth && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 3, backgroundColor: '#fff' }}>
             <Pressable onPress={() => setTgAuth(null)} style={{ padding: 16, backgroundColor: '#229ED9' }}><Text style={{ color: '#fff', fontWeight: '700' }}>← Yopish</Text></Pressable>
-            <WebView setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ uri: tgAuth }} incognito={freshTg.current} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
-              originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => quietTg && r.url.startsWith('tg:') ? false : tgStep(r.url)}
-              injectedJavaScript={quietTg ? TG_ACCEPT : 'true;'}
+            <WebView setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ uri: tgAuth }} userAgent={UA} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled sharedCookiesEnabled setSupportMultipleWindows={false}
+              originWhitelist={['https://*', 'tg://*']} onShouldStartLoadWithRequest={r => tgStep(r.url)}
               onNavigationStateChange={n => { if (n.url.includes('tgAuthResult=')) tgStep(n.url); }} />
           </View>}
         </View>

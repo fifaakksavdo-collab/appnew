@@ -22,7 +22,7 @@ function GM_setValue(k, v) {
     names: GM_getValue('names', ''),
     watch: GM_getValue('watch', true),
     train: GM_getValue('train', ''),
-    ref: GM_getValue('ref', 10),
+    ref: GM_getValue('ref', 30),
     sig: GM_getValue('sig2', ''),
     depth: GM_getValue('depth', 4),
     kind: GM_getValue('kind', ''),
@@ -40,7 +40,7 @@ function GM_setValue(k, v) {
     step: '', pk: 0, popen: false, tries: 0, btn: null, lastRef: 0, enteredAt: 0, pend: null, okM: 0, booked: false, pay: false, afterN: 0, afterAt: 0
   };
 
-  if ([10, 15, 20, 30].indexOf(cfg.ref) < 0) cfg.ref = 15;
+  if (!(cfg.ref >= 30)) cfg.ref = 30;
   // Sahifa qayta yuklansa ham taymer saqlanib qoladi
   try { st.lastRef = Number(sessionStorage.getItem('urx_lastRef')) || 0; } catch (e) { /* ignore */ }
 
@@ -109,7 +109,7 @@ function GM_setValue(k, v) {
       '<label class="c"><input type="checkbox" id="ur_watch"> Joy chiqishini kuzatish</label>' +
       '<label class="r"><span>Turi</span><select id="ur_kind"><option value="">Hammasi</option><option value="afrosiyob|afrosiyab">Afrosiyob</option><option value="sharq">Sharq</option><option value="nasaf">Nasaf</option></select></label>' +
       '<label class="r"><span>Raqami</span><input id="ur_train" placeholder="hammasi"></label>' +
-      '<label class="r"><span>Yangilash</span><select id="ur_ref"><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>' +
+      '<label class="r"><span>Yangilash</span><select id="ur_ref"><option value="30">30 s</option><option value="60">60 s</option></select></label>' +
       '<label class="c"><input type="checkbox" id="ur_auto"> Topilsa o\u2018zi kirsin</label>' +
       '<h4>2. Vagon va narx</h4>' +
       '<label class="r"><span>Vagon</span><select id="ur_cls"><option value="">Hammasi</option><option value="plaskart">Plaskart</option><option value="kupe">Kupe</option><option value="sv">SV</option><option value="o.rindiq">O\u2018rindiqli</option><option value="ekonom">Ekonom</option><option value="biznes">Biznes</option><option value="vip">VIP</option></select></label>' +
@@ -286,7 +286,7 @@ function GM_setValue(k, v) {
   $('ur_watch').onchange = function () { cfg.watch = this.checked; GM_setValue('watch', cfg.watch); st.lastRef = 0; };
   $('ur_train').onchange = function () { cfg.train = this.value; GM_setValue('train', cfg.train); };
   $('ur_ref').onchange = function () {
-    cfg.ref = parseInt(this.value, 10) || 10;
+    cfg.ref = parseInt(this.value, 10) || 30;
     GM_setValue('ref', cfg.ref);
   };
   $('ur_auto').onchange = function () { cfg.auto = this.checked; GM_setValue('auto', cfg.auto); st.told = false; };
