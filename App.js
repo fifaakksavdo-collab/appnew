@@ -819,9 +819,9 @@ export default function App() {
   const halt = (js = '') => {
     gone.current = true; signing.current = 0; dropSess();
     clearInterval(loginTimer.current);
-    paused.current = [0, 1, 2].filter(i => active.current[i] || paused.current.includes(i));
+    paused.current = [0, 1, 2, 3, 4].filter(i => active.current[i] || paused.current.includes(i));
     active.current = []; okSlots.current = []; lastOk.current = 0;
-    [0, 1, 2].forEach(i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript(`(function(){
+    [0, 1, 2, 3, 4].forEach(i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
       ${js}
       sessionStorage.setItem('urx_on', 'false');
@@ -878,7 +878,7 @@ export default function App() {
     okSlots.current = []; startSign();
     keepSess(['token', 'user', 'userId', 'username', 'loginService'].reduce((o, k) => (m.session?.[k] == null ? o : { ...o, [k]: m.session[k] }), {}));
     const data = JSON.stringify({ s: m.session, l: m.local });
-    [0, 1, 2].forEach(i => { loadedAt.current[i] = Date.now(); webs.current[i]?.injectJavaScript(`(function(){
+    [0, 1, 2, 3, 4].forEach(i => { loadedAt.current[i] = Date.now(); webs.current[i]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
       var d = ${data};
       Object.keys(d.l).forEach(function(k){ localStorage.setItem(k, d.l[k]) });
@@ -893,6 +893,13 @@ export default function App() {
   const freeSeq = useRef([]);
   const freeBody = (m, use) => ({ dev: Application.getAndroidId(), doc: m.cfg.pax?.[0]?.doc, use });
 
+  // Botdagi "Ilovada to‘lash" tugmasi: chiptabron://pay
+  useEffect(() => {
+    const go = url => url?.startsWith('chiptabron://pay') && setTimeout(() => toUi({ type: 'openpay' }), 2500);
+    Linking.getInitialURL().then(go);
+    const sub = Linking.addEventListener('url', e => go(e.url));
+    return () => sub.remove();
+  }, []);
   const onUi = e => handleUi(parse(e));
   const handleUi = m => {
     if (m.a === 'apply') {
@@ -923,6 +930,7 @@ export default function App() {
       toUi({ type: 'bot', linked: r.linked, err: m.open ? r.error : undefined });
       if (m.open && r.url) Linking.openURL(r.url).catch(() => {});
     }).catch(() => m.open && toUi({ type: 'bot', err: 'Server bilan aloqa yo‘q' }));
+    if (m.a === 'chat') api('/chat', { key: m.key }).then(r => toUi({ type: 'chat', list: (r.list || []).map(c => c.name ? { ...c, url: `${SERVER}/chatfile?key=${m.key}&id=${c.id}` } : c) })).catch(() => {});
     if (m.a === 'ticket') tgContact().then(tg => api('/ticket', { ...m, tg }))
       .then(r => toUi({ type: 'ticket', ok: r.ok, err: r.error })).catch(() => toUi({ type: 'ticket' }));
     if (m.a === 'site') show(m.slot || 0);
@@ -976,7 +984,7 @@ export default function App() {
   const loginTimer = useRef(null);
   // Faqat foydalanuvchi "Kirish"ni bosganda, bir marta ishlaydi
   const login = async () => {
-    const slot = [0, 1, 2].find(i => i !== syncSlot.current && payData.current?.slot !== i);
+    const slot = [0, 1, 2, 3, 4].find(i => i !== syncSlot.current && payData.current?.slot !== i);
     const raw = await SecureStore.getItemAsync('eticket');
     if (manualRef.current || slot === undefined || !raw) return;
     const { u, p } = JSON.parse(raw);
@@ -1008,7 +1016,7 @@ export default function App() {
   const went = useRef([]);
   const lastGo = useRef(0);
   const pump = () => {
-    const on = [0, 1, 2].filter(i => active.current[i]);
+    const on = [0, 1, 2, 3, 4].filter(i => active.current[i]);
     if (on.length === 1) { webs.current[on[0]]?.injectJavaScript('window.__urxSolo = true; true;'); return; }
     const now = Date.now();
     if (!on.length || now - lastGo.current < 2000) return;
@@ -1027,7 +1035,7 @@ export default function App() {
 
   // Kuzatuv buyrug‘i sahifa yuklanmasdan yuborilib yo‘qolgan bo‘lsa, qayta yuboriladi
   useEffect(() => {
-    const t = setInterval(() => [0, 1, 2].forEach(i => {
+    const t = setInterval(() => [0, 1, 2, 3, 4].forEach(i => {
       if (!active.current[i] || i === syncSlot.current || payData.current?.slot === i) return;
       webs.current[i]?.injectJavaScript(`(function(){
         if (window.__urx && sessionStorage.getItem('urx_on') !== 'true' && sessionStorage.getItem('urx_paying') !== '1') window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'lost' }));
@@ -1071,7 +1079,7 @@ export default function App() {
 
   // To‘lov kutayotgan oyna olinmaydi. Avval: kirilgan va bo‘sh oyna
   const pickSlot = () => {
-    const free = [0, 1, 2].filter(i => payData.current?.slot !== i && Date.now() - (held.current[i] || 0) > 720000);
+    const free = [0, 1, 2, 3, 4].filter(i => payData.current?.slot !== i && Date.now() - (held.current[i] || 0) > 720000);
     const ok = i => okSlots.current[i], idle = i => !active.current[i];
     return free.find(i => ok(i) && idle(i)) ?? free.find(ok) ?? free.find(idle) ?? free[0];
   };
@@ -1176,7 +1184,7 @@ export default function App() {
         commitTg();
         const back = paused.current;
         if (back.length) resumeWatch();
-        if (first) [0, 1, 2].forEach(i => i !== slot && !back.includes(i) && !okSlots.current[i] && reloadSite(i));
+        if (first) [0, 1, 2, 3, 4].forEach(i => i !== slot && !back.includes(i) && !okSlots.current[i] && reloadSite(i));
       } else {
         if (m.why === 'risk') return expire('risk');
         // Sahifa endigina ochilgan bo‘lsa, sessiya tiklanishini kutamiz
@@ -1239,7 +1247,7 @@ export default function App() {
       <SafeAreaView edges={[]} style={{ flex: 1, backgroundColor: skin.bg }}>
         <StatusBar hidden barStyle={skin.night ? 'light-content' : 'dark-content'} backgroundColor={skin.bg} />
         <View style={{ flex: 1 }}>
-          {[0, 1, 2].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
+          {[0, 1, 2, 3, 4].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
               domStorageEnabled sharedCookiesEnabled setSupportMultipleWindows={false} scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
               onNavigationStateChange={n => { tgFromUrl(n.url); if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />

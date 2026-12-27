@@ -522,7 +522,7 @@ users:IC('<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.500 3-6 6.500-
 bell:IC('<path d="M18 9a6 6 0 0 0-12 0c0 6-2.500 8-2.500 8h17S18 15 18 9M10 21h4"/>'),
 ticket:IC('<path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v2M14 11v2M14 15v2"/>'),
 bolt:IC('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>')};
-const PLANS={free:{n:'Bepul',ic:ICO.ticket,seats:1,days:0,price:0},plus:{n:'Plus',ic:ICO.bolt,seats:5,days:7,price:12900},pro:{n:'Pro',ic:ICO.crown,seats:20,days:30,price:25900}};
+const PLANS={free:{n:'Bepul',ic:ICO.ticket,seats:1,w:1,days:0,price:0},plus:{n:'Plus',ic:ICO.bolt,seats:5,w:3,days:7,price:12900},pro:{n:'Pro',ic:ICO.crown,seats:20,w:5,days:30,price:25900}};
 const som=x=>String(x).replace(/\B(?=(\d{3})+$)/g,',')+' so‘m';
 S.freeUsed=S.freeUsed||0;if(S.pay)S.pay.sending=false;S.codes=S.codes||[];
 S.dev=S.dev||Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[x%31]).join('');
@@ -540,9 +540,9 @@ function etHero(){const on=S.login,who=S.tg||S.eu;return `<button class="etk" on
 function tkNow(){const p=plan(),av=left(),days=p.until?Math.ceil((p.until-now_())/864e5):0;
 return `<div class="zt-now"><div class="zt-r"><div><small>Joriy tarif</small><b class="zt-n">${p.n}</b></div><small>${p.until?days+' kun qoldi':'Doimiy'}</small></div><div class="zt-r"><span>Qolgan limit</span><b>${av} / ${p.seats} joy</b></div><div class="zt-m"><i style="width:${av/p.seats*100}%"></i></div></div>`}
 function planCards(){const p=plan(),go=document.querySelector('.zt')?'':' zgo';
-return `<div class="${S.anim?'in':''}">${tkNow()}
+return `<div class="${S.anim?'in':''}">${tkNow()}<div class="card">Bepul tarif: bir vaqtda 1 ta kuzatuv</div>
 ${['pro','plus'].map(k=>{const x=PLANS[k];return `<div class="zt zt-${k}${go}">${k=='pro'?'<span class="zt-tag">ENG FOYDALI</span>':''}<div class="zt-in">
-<div class="zt-stub"><span class="zt-ic">${x.ic}</span><b>${x.seats}</b><small>ta joy</small></div>
+<div class="zt-stub"><span class="zt-ic">${x.ic}</span><b>${x.seats}</b><small>ta joy</small><b>${x.w}</b><small>ta kuzatuv</small></div>
 <div class="zt-body"><div><h3>${x.n}${p.id==k?' · Faol ✓':''}</h3><small>${x.days} kun, avto-bron</small></div>
 <div><span class="zt-price">${som(x.price)}</span><br><small>kuniga ≈ ${som(Math.round(x.price/x.days))}</small></div>
 ${btn(p.id==k?'Uzaytirish':x.n+' olish',`buy('${k}')`,'zt-b')}</div></div></div>${payBox(k)}`}).join('')}${btn('Faollashtirish kodim bor',"codeSheet('pro')",'ghost')}</div>`}
@@ -727,8 +727,8 @@ function getPdf(i){const t=S.tickets[i];if(t.pdf)return post({a:'save',uri:t.pdf
 if(!t.paid)return warn('PDF to‘lovdan keyin chiqadi. Avval chipta to‘lovini yakunlang.');
 sheet([SI.down,''],'PDF saytdan olinadi','<p>Saytda shu chiptaning PDF faylini yuklang. Ilova uni o‘zi qabul qilib, telefonga saqlaydi.</p>','Saytga o‘tish',()=>{S.want=t.at;save();post({a:'site',slot:t.slot||0})})}
 const cur=()=>S.watches.find(x=>x.id==S.cur&&x.active)||S.watches.find(x=>x.active);
-const free=()=>[0,1,2].find(s=>!S.watches.some(w=>w.active&&w.slot===s)&&!S.tickets.some(t=>t.slot===s&&!t.paid&&Date.now()-t.at<72e4));
-const FULL='Bir vaqtda 3 ta oyna bor (to‘lanmagan bronlar ham hisobda). Bittasini o‘chiring yoki to‘lovni yakunlang.';
+const free=()=>[0,1,2,3,4].find(s=>!S.watches.some(w=>w.active&&w.slot===s)&&!S.tickets.some(t=>t.slot===s&&!t.paid&&Date.now()-t.at<72e4));
+const FULL='Bir vaqtda 5 ta oyna bor (to‘lanmagan bronlar ham hisobda). Bittasini o‘chiring yoki to‘lovni yakunlang.';
 const locked=()=>left()<1;
 function toggle(i){const w=S.watches[i];if(!w.active&&locked())w.book='0';if(w.active){w.active=false;apply(null,w.slot)}else{const s=free();if(s===undefined)return warn(FULL);Object.assign(w,{slot:s,active:true,since:Date.now()});S.cur=w.id;apply(w);notifyWatch(w);if(+w.book&&!w.allow)warn('Avto-bron limiti yetmaydi. Kuzatuv va xabarlar ishlaydi. Avto-bron uchun Profil bo‘limidan Plus yoki Pro oling.')}regrant();draw()}
 function drop(i){const w=S.watches[i];S.watches.splice(i,1);if(w.active){apply(null,w.slot);regrant()}draw()}
@@ -808,4 +808,24 @@ holdTick();
 // Ilova qayta ochilganda yoqilgan kuzatuvlar tiklanadi
 setTimeout(()=>{if(expire())draw()},7000);
 setTimeout(()=>S.watches.filter(w=>w.active&&w.slot!==undefined).forEach(w=>apply(w)),8000);
+</script>
+<style>#ac{position:fixed;inset:0;z-index:9;background:#eef3ff;color:#141b3c;display:flex;flex-direction:column;font:15px system-ui}#ac[hidden],#af[hidden]{display:none}#ac header,#ac footer{display:flex;gap:8px;align-items:center;padding:10px;background:#fff}#al{flex:1;overflow:auto;padding:10px}#al p{background:#fff;border-radius:16px;padding:10px 12px;margin:6px 40px 6px 0;white-space:pre-wrap;overflow-wrap:anywhere}#al p.u{background:#d5e4ff;margin:6px 0 6px 40px}#at{flex:1;min-width:0;font:inherit;padding:10px;border:0;background:none}#ac button{border:0;background:none;font:inherit;padding:8px}#af{background:#fff;margin:0;padding:8px}</style>
+<button id="ab" style="position:fixed;right:14px;bottom:110px;z-index:8;border:0;border-radius:99px;background:#0A34A8;color:#fff;padding:14px 18px">💬 Chat</button>
+<button id="ab2" hidden></button>
+<div id="ac" hidden><header><button onclick="chatOpen(false)">‹</button><b style="flex:1">ChiptaBron Administratori</b><select id="ak"><option value="pay">To‘lov</option><option value="idea">Taklif</option><option value="complaint">Shikoyat</option><option value="refund">Qaytarish</option></select></header><div id="al"></div><p id="af" hidden></p>
+<footer><button aria-label="Fayl biriktirish" onclick="ai.click()"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#545e86" stroke-width="2"><path d="M21 11l-9 9a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.9-2.9L14.5 6"/></svg></button><input type="file" id="ai" hidden accept="image/jpeg,image/png,image/webp,application/pdf" onchange="attach(this)"><input id="at" maxlength="1000" placeholder="Xabar yozing…"><button onclick="chatSend()" style="color:#0A34A8">➤</button></footer></div>
+<script>
+let chatT;
+const pick=()=>{af.hidden=!ATT;if(ATT){af.textContent='📎 '+ATT.name+'  ✕';af.onclick=()=>{ATT=null;ai.value='';pick()}}};
+function chatOpen(on){ac.hidden=!on;clearInterval(chatT);if(on){const f=()=>{post({a:'chat',key:S.key});pick()};f();chatT=setInterval(f,4000)}}
+ab.onclick=()=>chatOpen(true);
+function chatSend(){const text=at.value.trim();if(!text&&!ATT)return;if(S.sending)return;S.sending=true;post({a:'ticket',key:S.key,dev:S.dev,kind:ak.value,text,...(ATT?{file:ATT}:{})})}
+const oldNative=onNative;
+window.onNative=e=>{
+if(e.type=='chat'){const n=e.list.length;al.innerHTML=e.list.map(x=>`<p class="${x.who}">${h(x.text)}${x.url?`<br><a href="#" onclick="post({a:'link',url:'${x.url}'});return false">📎 ${h(x.name)}</a>`:''}</p>`).join('')||'<p>Savolingizni yozing.</p>';if(al.n!=n){al.n=n;al.scrollTop=al.scrollHeight}return}
+if(e.type=='openpay'){const t=S.tickets.find(t=>!t.paid);if(t){chatOpen(false);openTab(2);payNote(t)}return}
+if(e.type=='ticket'&&!ac.hidden){S.sending=false;if(e.ok){ATT=null;ai.value='';at.value='';pick();post({a:'chat',key:S.key})}else warn(e.err||'Yuborilmadi');return}
+oldNative(e)};
+// Bir vaqtdagi kuzatuv limiti: ortiqchasi (eng oxirgisi) to‘xtatiladi
+setInterval(()=>{ab.hidden=S.tab!=3||!ac.hidden;const x=S.watches.filter(w=>w.active).sort((a,b)=>a.since-b.since).slice(plan().w);if(!x.length)return;x.forEach(w=>{w.active=false;apply(null,w.slot)});draw();warn(plan().n+' tarifida bir vaqtda '+plan().w+' ta kuzatuv mumkin')},700);
 </script>

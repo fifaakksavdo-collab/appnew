@@ -1237,7 +1237,7 @@ function syncRun(list) {
     }
     st.told = false;
     // 6 soniyadan keyin poyezdlar ro‘yxati ko‘rinsa muvaffaqiyatli, aks holda xatolik
-    if (st.chk && now - st.chk >= 6000) { st.chk = 0; send({ type: 'check', phase: 'end', ok: btns.length > 0 }); }
+    if (st.chk && now - st.chk >= 6000) { st.chk = 0; send({ type: 'check', phase: 'end', ok: navigator.onLine && !/xatolik yuz berdi|server xatosi|ошибка сервера|bad gateway|service unavailable|gateway time/i.test(document.body.innerText) && leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20).length > 0 }); }
     var ref = cfg.ref * 1000;
     if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
