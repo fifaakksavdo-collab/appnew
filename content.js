@@ -255,6 +255,8 @@ function GM_setValue(k, v) {
     } });
     showTip(9000);
   }
+  function why(t) { send({ type: 'why', text: 'Bron qilinmadi: ' + t.replace('\u26A0 ', '') }); }
+  function apiOk(since) { try { return +sessionStorage.getItem('urx_apiOk') >= since; } catch (e) { return false; } }
   function notify(text, times) {
     send({ type: 'tg', text: text });
     showTip(9000);
@@ -520,6 +522,11 @@ function GM_setValue(k, v) {
       st.skip[st.lastTrain] = Date.now() + 60000;
       st.lastTrain = '';
       say(text + '. Poyezdlar ro\u2018yxatiga qaytilmoqda');
+      // Nega bron bo\u2018lmagani foydalanuvchiga aytiladi (bir sabab 5 daqiqada bir marta)
+      if (st.whyText !== text || Date.now() - st.whyAt > 300000) {
+        st.whyText = text; st.whyAt = Date.now();
+        why(text);
+      }
       history.back();
     } else say(text + ', qayta tekshiraman');
   }
@@ -907,6 +914,7 @@ function GM_setValue(k, v) {
     return w.length > 0 && w.every(function (x) { return o.indexOf(x) >= 0; });
   }
   function stopRun(text) {
+    why(text);
     st.finished = true;
     say('\u26A0 ' + text);
     notify(text, 4);
@@ -1267,29 +1275,45 @@ function syncRun(list) {
       if (st.skip[id] > now) continue;
       if (!cfg.auto) {
         // Faqat xabar beradi; ro‘yxat o‘zgarmasligi uchun yangilamaydi
-        say('Mos poyezd chiqdi. Narxini ko\u2018rib, o\u2018zingiz tanlang');
-        if (st.chk) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
-        if (st.told !== note) { st.told = note; notify(note + '. O\u2018zingiz tanlang', 5); }
+        var why_ = cfg.book ? '\u201CTopilsa o\u2018zi kirsin\u201D o\u2018chiq' : 'Avto-bron o\u2018chiq (tarif limiti tugagan yoki yo\u2018lovchilar soni limitdan ko\u2018p)';
+        say(why_ + '. O\u2018zingiz tanlang');
+        if (st.chk && apiOk(st.chk)) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
+        if (st.told !== note) { st.told = note; why(why_); notify(note + '. ' + why_ + '. O\u2018zingiz tanlang', 5); }
         return;
       }
-      try { sessionStorage.setItem('urx_train', txt); sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
-      if (st.chk) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
+      // Bosish o\u2018tmasa (sahifa ochilmasa), boshqa usul bilan qayta bosiladi: signal takrorlanmaydi
+      var hit = st.hit && st.hit.id === id && now - st.hit.at < 10000 ? st.hit : (st.hit = { id: id, n: 0, at: 0 });
+      if (hit.n && now - hit.at < 1200) return;
+      if (hit.n >= 3) {
+        st.hit = null; st.skip[id] = now + 30000;
+        notify('Joy bor, lekin \u201CPoyezdni tanlash\u201D tugmasi ochilmadi. Saytda o\u2018zingiz tanlang', 3);
+        why('poyezd sahifasi ochilmadi');
+        continue;
+      }
+      try { sessionStorage.setItem('urx_train', txt); if (!hit.n) sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
+      if (st.chk && apiOk(st.chk)) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
       setK(k);
-      fire(b);
+      fire(b, [0, 2, 1][hit.n]);
+      hit.at = now;
       st.lastTrain = id;
       st.enteredAt = now;
       say('\uD83C\uDF89 Poyezd topildi, kirilmoqda...');
-      notify(note + '. Kirilmoqda', 2);
+      if (!hit.n++) notify(note + '. Kirilmoqda', 2);
       return;
     }
     st.told = false;
     // 6 soniyadan keyin poyezdlar ro‘yxati ko‘rinsa muvaffaqiyatli, aks holda xatolik
-    if (st.chk && now - st.chk >= 6000) { send({ type: 'check', phase: 'end', ok: !st.bad && !siteError(st.chk) && leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20).length > 0 }); st.chk = 0; }
+    // Faqat sayt javobi kelgani tasdiqlansa hisoblanadi; javobsiz urinish sanalmaydi
+    if (st.chk && now - st.chk >= 1000) {
+      var bad = st.bad || siteError(st.chk), good = !bad && apiOk(st.chk);
+      if (good || bad) { send({ type: 'check', phase: 'end', ok: good }); st.chk = 0; }
+      else if (now - st.chk > 9000) st.chk = 0;
+    }
     var ref = cfg.ref * 1000;
     if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
       send({ type: 'check', phase: 'start' });
-      if (s) { st.bad = false; st.chk = now; fire(s); } else send({ type: 'check', phase: 'end', ok: false });
+      if (s) { st.bad = false; st.chk = now; fire(s); } 
       st.lastRef = now;
       try { sessionStorage.setItem('urx_lastRef', String(now)); } catch (e) { /* ignore */ }
       say('Yangilandi: ' + new Date().toLocaleTimeString());
@@ -1338,7 +1362,7 @@ function syncRun(list) {
     var now = Date.now();
     // Sayt to‘lanmagan bron sababli rad etsa: signalsiz to‘xtab, keyinroq davom etiladi
     if (/(to.lanmagan|неоплач\S*)[^.\n]{0,60}(buyurtma|bron|chipta|заказ|брон)/i.test(document.body.innerText || '')) {
-      st.booked = false; st.finished = true; send({ type: 'unpaid' }); return;
+      st.booked = false; st.finished = true; why('saytda to\u2018lanmagan buyurtma bor'); send({ type: 'unpaid' }); return;
     }
     if (checkoutTick(now)) return;
     var txt = document.body.innerText || '';
