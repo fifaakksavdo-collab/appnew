@@ -965,6 +965,10 @@ function GM_setValue(k, v) {
     var eq = function (a) { return function (v) { return norm(v) === norm(a); }; };
     put(last, p.last, eq(p.last), 'familiya');
     put(first, p.first, eq(p.first), 'ism');
+    // Otasining ismi: xorij yo\u2018nalishlarida sayt shart qiladi
+    var mid = find(/OTASI|SHARIF|MIDDLE|PATRONYM|\u041e\u0422\u0427\u0415\u0421\u0422\u0412/);
+    if (p.mid) { if (mid) put(mid, p.mid, eq(p.mid), 'otasining ismi'); }
+    else if (mid && !mid.value && (mid.required || /ng-invalid/.test(mid.className))) missing.push('otasining ismi');
     put(birth, birth && birth.type === 'date' ? p.birth : birth && (birth.value + birth.placeholder).indexOf('/') >= 0 ? slash : dmy, function (v) { var n = v.replace(/\D/g, ''); return n === d[2] + d[1] + d[0] || n === d[0] + d[1] + d[2]; }, 'tug‘ilgan sana');
     var m = serie && p.doc.match(/^([A-Z-]+)(\d+)$/);
     var num = m ? m[2] : p.doc;
@@ -1185,7 +1189,18 @@ function syncRun(list) {
         var bb = leafMatch(/joylarni\s*band\s*qilish/i, 'button,a,div,span', 40)[0];
         if (bb && own && (bb.closest('button') || bb).disabled) {
           if (!st.waitAt) st.waitAt = now;
-          if (now - st.waitAt > 8000) stopRun('Sayt formani qabul qilmadi. Bo\u2018sh maydonlarni tekshiring');
+          // Ro\u2018yxatdan tanlangan yo\u2018lovchida maydon bo\u2018sh qolishi mumkin: ilovadagi ma\u2019lumot bilan qayta to\u2018ldiriladi
+          var lack = [];
+          if (now - st.waitAt > 1000) for (var f = 0; f < total; f++) {
+            var r = fillForm(blocks[f], cfg.pax[f]);
+            if (r !== true) lack.push((f + 1) + '-yo\u2018lovchi: ' + r.join(', '));
+          }
+          if (now - st.waitAt > 8000) {
+            var bad = [].slice.call(document.querySelectorAll('[formcontrolname].ng-invalid')).filter(visible)
+              .map(function (e) { return e.getAttribute('formcontrolname'); });
+            stopRun('Sayt formani qabul qilmadi. ' + (lack.length ? 'To\u2018lmagan: ' + lack.join('; ') + '. ' : '') +
+              (bad.length ? 'Xato maydonlar: ' + bad.join(', ') : 'Bo\u2018sh maydonlarni tekshiring'));
+          }
         }
         else if (bb) {
           var cc = st.car !== null ? carList()[st.car] : null;
@@ -1447,7 +1462,7 @@ function syncRun(list) {
     var more = st.done < cfg.n && mapSeats().length > 0 && document.querySelectorAll('app-pages-passenger-add').length < cfg.n;
     var step = isPassengerStep() && !more ? 'pass' : 'seat';
     if (step !== st.step) {
-      st.step = step; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); st.goN = 0; st.goAt = 0;
+      st.step = step; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); st.goN = 0; st.goAt = 0; st.waitAt = 0; st.fillAt = 0;
     }
     if (st.finished) return;
     if (step === 'pass') passengerTick(); else seatTick();

@@ -348,16 +348,18 @@ setInterval(function(){
 }, 2000);
 })(); true;`;
 
-// Bekat qidirish: yashirin oynada saytning o‘z ro‘yxatidan 3 harf bo‘yicha
+// Bekat qidirish: avval sayt API’si (nom + kod), ishlamasa yashirin oynada saytning o‘z ro‘yxatidan
 const findScript = q => COOKIE + `(function(){
 if (location.hostname !== 'eticket.uzrailpass.uz') return;
+var q = ${JSON.stringify(q)};
+if (window.__apiQ === q) return;
 clearInterval(window.__find);
-var q = ${JSON.stringify(q)}, n = 0, t = 0, opened = false, vi = 0, before = '', last = '';
+var seq = window.__findSeq = (window.__findSeq || 0) + 1, n = 0, t = 0, opened = false, vi = 0, before = '', last = '';
 var vars = [q, q.replace(/['ʻʼ‘’]/g, "'"), q.replace(/['ʻʼ‘’]/g, '‘'), q.replace(/['ʻʼ‘’]/g, '’'), q.replace(/['ʻʼ‘’]/g, '')].filter(function(x, i, a){ return a.indexOf(x) === i });
 var names = function(){ return all('.station-list__item').map(function(e){ return e.textContent.trim() }) };
 var all = function(s){ return Array.from(document.querySelectorAll(s)).filter(function(e){ return e.offsetWidth > 0 && !e.closest('#urx') }) };
 var done = function(ok, list){ clearInterval(window.__find); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'stations', q: q, ok: ok, list: list || [] })) };
-window.__find = setInterval(function(){
+var dom = function(){ window.__find = setInterval(function(){
   if (++n > 70) return done(t > 0, []);
   var box = all('input').filter(function(e){ return e.type !== 'hidden' && e.type !== 'date' }).pop();
   if (!box) { var st = all('button.search-field--station')[0]; if (st && !opened) { st.click(); opened = true } else if (n % 8 === 0) opened = false; return }
@@ -371,7 +373,26 @@ window.__find = setInterval(function(){
   if (now !== last && n - t < 12) { last = now; return }
   if (list.length && (now !== before || n - t > 7)) return done(true, list.slice(0, 50));
   if (n - t > 10) { if (++vi < vars.length) t = 0; else done(true, []) }
-}, 400);
+}, 400) };
+// Sayt 403/429 qaytarsa, 10 daqiqa API’ga so‘rov yuborilmaydi
+if (q.length < 3 || Date.now() < (window.__apiOff || 0)) return dom();
+window.__apiQ = q;
+var ctl = new AbortController(), timer = setTimeout(function(){ ctl.abort() }, 6000);
+var token = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || ['', ''])[1]);
+fetch('/api/v1/handbook/stations/list', { method: 'POST', signal: ctl.signal, credentials: 'same-origin',
+  headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Accept-Language': 'uz', 'device-type': 'BROWSER', 'X-XSRF-TOKEN': token },
+  body: JSON.stringify({ name: q }) })
+.then(function(r){ if (r.status === 403 || r.status === 429) window.__apiOff = Date.now() + 600000; if (!r.ok) throw 0; return r.json() })
+.then(function(j){
+  var a = j && !j.error && j.data && j.data.stations;
+  if (!Array.isArray(a)) throw 0;
+  a = a.filter(function(x){ return x && typeof x.name === 'string' && x.name && typeof x.code === 'string' });
+  if (!a.length) throw 0;
+  clearTimeout(timer); window.__apiQ = null;
+  if (seq !== window.__findSeq) return;
+  window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'stations', q: q, ok: true, list: a.map(function(x){ return x.name.trim() }), codes: a.map(function(x){ return x.code }) }));
+})
+.catch(function(){ clearTimeout(timer); window.__apiQ = null; if (seq === window.__findSeq) dom() });
 })(); true;`;
 
 // Yo‘lovchilarni saytning "Mening sayohatdagi hamrohlarim" bo‘limiga qo‘shadigan skript.

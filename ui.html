@@ -463,18 +463,18 @@ ${S.chk==w.id?`<div class="k-st">Jami ${w.total||0} · Yaxshi ${w.okN||0} · Xat
 ${locked()?`<button class="lk" onclick="lockInfo()">${SI.lock} Avto-bron qulflangan</button>`:''}<div class="wc-foot">${on?`<small class="el">${hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since)}</small>`:'<small></small>'}<button class="x" onclick="event.stopPropagation();S.chk=S.chk==${w.id}?0:${w.id};draw()">Tekshiruvlar</button><button class="x" onclick="editW(${i})">Sozlash</button><button class="x" onclick="drop(${i})">O‘chirish</button></div></div>`}
 setInterval(()=>document.querySelectorAll('.wc[data-id]').forEach(c=>{const w=S.watches.find(x=>x.id==c.dataset.id);if(!w||!w.active)return;const e=c.querySelector('.el'),x=left_(w);if(e)e.textContent=hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since);c.querySelector('.left').textContent=ringText(w)}),500);
 function paxFields(i){const p={},d=String(p.birth||'--').split('-');
-return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}<small>Tug‘ilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${inp('doc'+i,'Pasport seriya va raqami (AA1234567)',p.doc||'')}<small>Hujjat berilgan viloyat</small><select id="reg${i}" style="width:100%;min-height:48px;border-radius:14px;margin:4px 0 10px;padding:0 10px"><option value="">Viloyatni tanlang</option>${['Toshkent shahri', 'Toshkent viloyati', 'Andijon', 'Buxoro', 'Farg‘ona', 'Jizzax', 'Xorazm', 'Namangan', 'Navoiy', 'Qashqadaryo', 'Qoraqalpog‘iston', 'Samarqand', 'Sirdaryo', 'Surxondaryo'].map(r=>`<option ${p.reg==r?'selected':''}>${r}</option>`).join('')}</select><input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>`}
+return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}${inp('mid'+i,'Otasining ismi (xorijga chiptada shart)',p.mid||'')}<small>Tug‘ilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${inp('doc'+i,'Pasport seriya va raqami (AA1234567)',p.doc||'')}<small>Hujjat berilgan viloyat</small><select id="reg${i}" style="width:100%;min-height:48px;border-radius:14px;margin:4px 0 10px;padding:0 10px"><option value="">Viloyatni tanlang</option>${['Toshkent shahri', 'Toshkent viloyati', 'Andijon', 'Buxoro', 'Farg‘ona', 'Jizzax', 'Xorazm', 'Namangan', 'Navoiy', 'Qashqadaryo', 'Qoraqalpog‘iston', 'Samarqand', 'Sirdaryo', 'Surxondaryo'].map(r=>`<option ${p.reg==r?'selected':''}>${r}</option>`).join('')}</select><input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>`}
 const flying=new Set();
 function syncPax(list){S.synced=S.synced||{};const todo=list.filter(p=>p&&S.synced[p.doc]!='ok'&&!flying.has(p.doc));if(!todo.length)return;todo.forEach(p=>{S.synced[p.doc]='wait';flying.add(p.doc)});save();post({a:'sync',pax:todo})}
 function remember(list){S.synced=S.synced||{};
-const xs=list.map(({last,first,birth,doc,sex,reg})=>({last,first,birth,doc,sex,reg:reg||(S.people.find(o=>o.doc==doc)||{}).reg||''}));
-xs.forEach(x=>{const o=S.people.find(p=>p.doc==x.doc);if(o&&['last','first','birth','sex','reg'].some(k=>o[k]!=x[k]))delete S.synced[x.doc]});
+const xs=list.map(({last,first,mid,birth,doc,sex,reg})=>({last,first,mid:mid??(S.people.find(o=>o.doc==doc)||{}).mid??'',birth,doc,sex,reg:reg||(S.people.find(o=>o.doc==doc)||{}).reg||''}));
+xs.forEach(x=>{const o=S.people.find(p=>p.doc==x.doc);if(o&&['last','first','mid','birth','sex','reg'].some(k=>(o[k]||'')!=(x[k]||'')))delete S.synced[x.doc]});
 S.people=[...xs,...S.people.filter(o=>!xs.some(x=>x.doc==o.doc))].slice(0,30);save();syncPax(xs);return xs}
 function addPerson(){const p=readPax(9);if(!p)return warn('Yo‘lovchi ma’lumotlarini kiriting');if(p.err)return warn(p.err);if(!p.reg)return warn('Hujjat berilgan viloyatni tanlang');
 remember([p]);draw()}
-const PF=['last','first','bd','bm','by','doc','sex'];
+const PF=['last','first','mid','bd','bm','by','doc','sex'];
 function readPax(i){const g=k=>v(k+i),pad=x=>x.padStart(2,'0'),raw=PF.map(g);if(!raw.some(x=>x))return null;
-const p={last:g('last').toUpperCase(),first:g('first').toUpperCase(),birth:`${g('by')}-${pad(g('bm'))}-${pad(g('bd'))}`,doc:g('doc').replace(/\s/g,'').toUpperCase(),sex:g('sex'),reg:g('reg'),type:g('type'),pin:g('type')=='st'?g('pin').replace(/\s/g,''):''};
+const p={last:g('last').toUpperCase(),first:g('first').toUpperCase(),mid:g('mid').trim().toUpperCase(),birth:`${g('by')}-${pad(g('bm'))}-${pad(g('bd'))}`,doc:g('doc').replace(/\s/g,'').toUpperCase(),sex:g('sex'),reg:g('reg'),type:g('type'),pin:g('type')=='st'?g('pin').replace(/\s/g,''):''};
 const t=new Date(p.birth+'T00:00:00Z'),okDate=/^\d{4}-\d\d-\d\d$/.test(p.birth)&&!isNaN(t)&&t.toISOString().slice(0,10)==p.birth&&t<=Date.now()&&+g('by')>1900;
 p.err=!p.last||!p.first?'familiya va ismni kiriting':!okDate?'tug‘ilgan sana noto‘g‘ri':!/^(?=.*\d)[A-Z0-9-]{5,15}$/.test(p.doc)?'pasport seriya va raqamini tekshiring':!p.sex?'jinsini tanlang':'';return p}
 const $i=id=>document.getElementById(id);
@@ -485,7 +485,7 @@ const used=i=>!$i('pax'+i).hidden&&PF.some(k=>$i(k+i).value);
 const docAt=i=>used(i)?$i('doc'+i).value.replace(/\s/g,'').toUpperCase():'';
 function putCard(i,c){CF.forEach(k=>{if(k!='type')$i(k+i).value=c[k]||''});
 [...$i('sex'+i).nextElementSibling.children].forEach((b,n)=>b.classList.toggle('on',c.sex==['M','F'][n]));choose('type'+i,c.type||'')}
-function cardOf(p){const d=String(p.birth).split('-');return {last:p.last,first:p.first,bd:d[2],bm:d[1],by:d[0],doc:p.doc,sex:p.sex,reg:p.reg,type:'',pin:''}}
+function cardOf(p){const d=String(p.birth).split('-');return {last:p.last,first:p.first,mid:p.mid||'',bd:d[2],bm:d[1],by:d[0],doc:p.doc,sex:p.sex,reg:p.reg,type:'',pin:''}}
 // Tanlanganlar tartib bilan 1-kartadan boshlab joylashadi
 function layPax(list){[0,1,2,3].forEach(i=>{$i('pax'+i).hidden=i>0&&!list[i];putCard(i,list[i]||{})});seatSync();paxSync();savedDraw()}
 function pickSaved(n){const p=S.people[n];if(!p)return;const list=[0,1,2,3].filter(used).map(snap),at=list.findIndex(c=>c.doc.replace(/\s/g,'').toUpperCase()==p.doc);
@@ -498,7 +498,7 @@ function autoSave(i){if(!$i('pax'+i)||!used(i))return;const p=readPax(i);
 // Chala pasport raqami saytga ketib qolmasligi uchun to‘liq shakli talab qilinadi
 if(!p||p.err||!p.reg||!/^[A-Z]{2}\d{7}$/.test(p.doc))return;
 const o=S.people.find(x=>x.doc==p.doc);
-if(!o||['last','first','birth','sex','reg'].some(k=>o[k]!=p[k])||!(S.synced||{})[p.doc])remember([p]);savedDraw()}
+if(!o||['last','first','mid','birth','sex','reg'].some(k=>(o[k]||'')!=(p[k]||''))||!(S.synced||{})[p.doc])remember([p]);savedDraw()}
 function paxTouched(e){const c=e.target.closest&&e.target.closest('.card.pax');if(!c)return;const i=+c.id.slice(3);
 clearTimeout(paxT[i]);
 if(e.type=='focusout'){if(!c.contains(e.relatedTarget))paxT[i]=setTimeout(()=>autoSave(i),300)}
@@ -661,18 +661,26 @@ function setSt(id,x){$i(id).value=x;const t=$i(id+'_t');t.textContent=x||'Bekatn
 function swap(){const a=v('from'),b=v('to');setSt('from',b);setSt('to',a)}
 const norm=x=>x.toLowerCase().replace(/['ʻʼ‘’]/g,'');
 let findT,findQ='',found=null,paint=null;
-const allSt=()=>[...new Set([...(S.stations||[]),...ST])];
+// API’dan kelgan bekatlar telefonda saqlanadi: S.stCache (so‘rov bo‘yicha), S.stCodes (nom → rasmiy kod)
+const ST_TTL=30*864e5,stKey=q=>norm(q.trim());
+const cachedSt=()=>[...Object.keys(S.stCodes||{}),...Object.values(S.stCache||{}).flatMap(c=>c.list)];
+const uniqSt=a=>{const seen=new Set();return a.filter(x=>{const k=norm(x);return !seen.has(k)&&seen.add(k)})};
+const allSt=()=>uniqSt([...(S.stations||[]),...ST,'BEYNEU',...cachedSt()]);
+function stStore(e){if(!e.ok||!e.list||!e.list.length)return;S.stCache=S.stCache||{};S.stCodes=S.stCodes||{BEYNEU:'2704817'};
+if(e.codes)e.list.forEach((n,i)=>S.stCodes[n]=e.codes[i]);S.stCache[stKey(e.q)]={t:Date.now(),list:e.list};save()}
 function stations(id){sheet(['',''],id=='from'?'Qayerdan':'Qayerga','<input id="stq" placeholder="Bekat nomini yozing" autocomplete="off"><small id="stm"></small><div class="stl" id="stl"></div>');
 $i('sheet').classList.add('pick');const other=v(id=='from'?'to':'from'),cur_=v(id);findQ='';found=null;
 const take=x=>{if(!ST.includes(x))S.stations=[x,...(S.stations||[]).filter(y=>y!=x)].slice(0,30);setSt(id,x);closeSheet();save()};
 paint=()=>{const l=$i('stl');if(!l)return;const q=norm($i('stq').value.trim()),site=found&&found.q==findQ&&$i('stq').value.trim()==findQ?found.list:[];
-let list=[...new Set([...allSt().filter(x=>norm(x).includes(q)),...site])].filter(x=>x!=other);l.innerHTML='';
+const hit=(S.stCache||{})[q];
+let list=uniqSt([...allSt().filter(x=>norm(x).includes(q)),...(hit?hit.list:[]),...site]).filter(x=>norm(x)!=norm(other));l.innerHTML='';
 list.forEach(x=>{const b=document.createElement('button');b.textContent=x;if(x==cur_)b.className='on';b.onclick=()=>take(x);l.appendChild(b)});
 const wait=findQ&&!(found&&found.q==findQ);
 $i('stm').textContent=q.length<2?'':wait?'Saytdan qidirilmoqda…':found&&!found.ok?'Saytdan javob kelmadi. Internetni tekshiring yoki nomni yozib qo‘shing.':'';
 const raw=$i('stq').value.trim();if(raw.length>=3&&!wait&&!list.length){const b=document.createElement('button');b.textContent='+ “'+raw+'” nomi bilan qo‘shish';b.onclick=()=>take(raw);l.appendChild(b)}};
 $i('stq').oninput=()=>{const q=$i('stq').value.trim();clearTimeout(findT);
-if(q.length<2){findQ='';found=null}else if(q!=findQ){findQ=q;found=null;findT=setTimeout(()=>post({a:'stations',q}),500)}paint()};paint()}
+const c=(S.stCache||{})[stKey(q)];
+if(q.length<3||(c&&Date.now()-c.t<ST_TTL)){findQ='';found=null}else if(q!=findQ){findQ=q;found=null;findT=setTimeout(()=>post({a:'stations',q}),700)}paint()};paint()}
 const NY=(d=>d.getMonth()==11||(d.getMonth()==0&&d.getDate()<=15))(new Date());
 // [nom, a, b, hi, fon, yumshoq, tun a, tun b, tun hi, tun fon, tun karta, tun yumshoq]
 const TH={blue:['Moviy','#0A34A8','#1668E8','#1457D9','#F1F6FF','#E5EEFF','#0E2A78','#1C55B8','#8DBBFF','#081026','#121C3A','#1C2950'],
@@ -707,7 +715,7 @@ $i('train').value=w.train||'';$i('max').value=+w.max?w.max:'';
 ['kind','cls','berth','ref','seating','mode'].forEach(id=>choose(id,id=='ref'?ref_(w):w[id]||(id=='seating'?'near':id=='mode'?'all':'')));
 const pins=String(w.pins||'').split(','),types=String(w.types||'').split(',');
 [0,1,2,3].forEach(j=>{const p=(w.pax||[])[j],d=p?String(p.birth).split('-'):[];$i('pax'+j).hidden=j>0&&!p;
-[['last',p&&p.last],['first',p&&p.first],['bd',d[2]],['bm',d[1]],['by',d[0]],['doc',p&&p.doc],['pin',pins[j]]].forEach(([f,x])=>$i(f+j).value=x||'');
+[['last',p&&p.last],['first',p&&p.first],['mid',p&&p.mid],['bd',d[2]],['bm',d[1]],['by',d[0]],['doc',p&&p.doc],['pin',pins[j]]].forEach(([f,x])=>$i(f+j).value=x||'');
 $i('reg'+j).value=(p&&p.reg)||'';$i('sex'+j).value=(p&&p.sex)||'';[...$i('sex'+j).nextElementSibling.children].forEach((b,n)=>b.classList.toggle('on',!!p&&p.sex==['M','F'][n]));
 choose('type'+j,types[j]||(pins[j]?'st':''))});
 seatSync();
@@ -790,7 +798,7 @@ if(e.type=='ordererr'){if(S.pay&&S.pay.sending){S.pay.sending=false;S.pay.err='S
 if(e.type=='bot'){S.botOk=!!e.linked;if(e.err)warn(e.err);draw();return}
 if(e.type=='ticket'){S.sending=false;if(e.ok){ATT=null;S.draft='';draw();warn('Murojaat yuborildi. Javob botga keladi.')}else{draw();warn(e.err||'Yuborilmadi. Internetni tekshiring.')}return}
 if(e.type=='tguser'){S.tg=e.name;S.tgPhoto=e.photo||'';S.open='';draw();return}
-if(e.type=='stations'){found=e;paint&&paint();return}
+if(e.type=='stations'){stStore(e);found=e;paint&&paint();return}
 if(e.type=='why'){post({a:'why',key:S.key,text:e.text});S.why_=e.text;return}
 if(e.type=='relog'){S.relog=(S.relog||0)+1;save();panelSoon();return}
 if(e.type=='watch')L[e.slot]=e.on;
