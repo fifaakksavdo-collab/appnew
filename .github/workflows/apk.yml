@@ -20,7 +20,7 @@ jobs:
       - name: Loyiha yaratish
         run: |
           npx --yes create-expo-app@latest app --template blank
-          cp App.js app/App.js
+          cp App.js seats.js app/
           mkdir -p app/assets && cp assets/icon.png assets/adaptive-icon.png assets/splash-icon.png assets/notification-icon.png app/assets/
           cp assets/yumshoq.wav assets/musiqali.wav app/assets/
           node -e "const fs=require('fs');fs.writeFileSync('app/code.js','export default '+JSON.stringify(fs.readFileSync('content.js','utf8')))"
