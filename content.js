@@ -32,8 +32,22 @@ function GM_setValue(k, v) {
     tag: GM_getValue('tag', ''),
     berth: GM_getValue('berth', ''),
     near: GM_getValue('near', true),
-    split: GM_getValue('split', false)
+    split: GM_getValue('split', false),
+    part: GM_getValue('part', false),
+    route: GM_getValue('route', ''),
+    date: GM_getValue('date', '')
   };
+  // full - kiritilgan yo‘lovchilar soni, n - hozir bron qilinayotgani ("Alohida ham" rejimida kamroq bo‘lishi mumkin)
+  var allPax = cfg.pax || [], allNames = cfg.names || '';
+  cfg.full = cfg.n;
+  function setK(k) {
+    k = Math.max(1, Math.min(cfg.full, k));
+    cfg.n = k;
+    cfg.pax = allPax.slice(0, k);
+    cfg.names = k < cfg.full ? allNames.split(',').slice(0, k).join(',') : allNames;
+    GM_setValue('k', k);
+  }
+  if (cfg.part) setK(GM_getValue('k', cfg.full) || cfg.full);
   var st = {
     skip: {}, lastTrain: '', empty: 0,
     done: 0, clicked: [], tried: {}, finished: false, learning: false, lastHref: '',
@@ -493,6 +507,14 @@ function GM_setValue(k, v) {
       say('Turli vagonlardan yig\u2018ilmoqda...');
       return;
     }
+    // Alohida ham: joy yetmasa, bitta kam yo‘lovchi uchun qayta qidiriladi
+    if (cfg.part && cfg.n > 1) {
+      setK(cfg.n - 1);
+      st.splitNow = false; st.kept = []; st.usedSplit = []; st.triedCars = []; st.car = null; st.noCar = 0; st.waitUntil = Date.now() + 500;
+      say(cfg.n + ' ta joy qidirilmoqda...');
+      return;
+    }
+    setK(cfg.full);
     st.triedCars = []; st.car = null; st.noCar = 0; st.waitUntil = Date.now() + 2000;
     if (cfg.watch && cfg.auto && st.lastTrain) {
       st.skip[st.lastTrain] = Date.now() + 60000;
@@ -1189,20 +1211,34 @@ function syncRun(list) {
     var parts = marks.map(function (x, k) {
       return { name: x.name, body: txt.slice(x.i + x.name.length, k + 1 < marks.length ? marks[k + 1].i : txt.length) };
     });
-    if (!parts.length) return !cfg.cls && !cfg.max;
-    return parts.some(function (q) {
+    if (!parts.length) return !cfg.cls && !cfg.max ? { known: false } : null;
+    var res = { known: true, max: 0, sum: 0 }, any = false;
+    parts.forEach(function (q) {
       var names = typesIn(q.name);
       if (cfg.cls && names.indexOf(cfg.cls) < 0 && !(SEATED.indexOf(cfg.cls) >= 0 && names.indexOf('o.rindiq') >= 0)) return false;
       var free = q.body.match(/^\s*[:\-]?\s*(\d+)(?!\d|[ \u00a0,.]\d{3}|[ \u00a0]*(so.?m|sum|uzs|\u0441\u0443\u043c))/i);
       if (free && +free[1] === 0) return false;
-      if (!cfg.max) return true;
+      if (cfg.max) {
       var pr = q.body.match(/(\d{1,3}(?:[ \u00a0,.]\d{3})+|\d{4,})\s*(so.?m|sum|uzs|\u0441\u0443\u043c)/i);
-      return !!pr && +pr[1].replace(/\D/g, '') <= cfg.max;
+      if (!pr || +pr[1].replace(/\D/g, '') > cfg.max) return false;
+      }
+      any = true;
+      if (!free) res.known = false;
+      else { res.max = Math.max(res.max, +free[1]); res.sum += +free[1]; }
     });
+    return any ? res : null;
   }
 
+  var ERR = /xatolik yuz berdi|server xatosi|ошибка сервера|bad gateway|service unavailable|gateway time/i;
+  function siteError(since) {
+    var api = 0;
+    try { api = Number(sessionStorage.getItem('urx_apiErr')) || 0; } catch (e) { /* ignore */ }
+    return !navigator.onLine || api >= since || ERR.test(document.body.innerText || '');
+  }
   function trainsTick() {
     var now = Date.now();
+    // Xato xabari tez yo‘qolib ketishi mumkin: tekshiruv davomida kuzatib boriladi
+    if (st.chk && !st.bad && now - (st.errAt || 0) > 300) { st.errAt = now; st.bad = siteError(st.chk); }
     if (now - st.enteredAt < 250) return;
     var btns = leafMatch(/^\s*poyezdni\s*tanlash\s*$/i, 'button,a,div,span', 40);
     var want = cfg.train.trim().toUpperCase();
@@ -1217,32 +1253,43 @@ function syncRun(list) {
       if (want && txt.toUpperCase().indexOf(want) < 0) continue;
       if (b.disabled || b.getAttribute('disabled') !== null) continue;
       if (/mest\s*yo.q|joy\s*yo.q|o.rin\s*yo.q|\u043c\u0435\u0441\u0442\s*\u043d\u0435\u0442/i.test(txt)) continue;
-      if (!fits(txt)) continue;
+      var found = fits(txt);
+      if (!found) continue;
+      // Bo‘sh joylar soni: vagonlarga bo‘lish mumkin bo‘lsa yig‘indi, aks holda bitta turdagi eng ko‘pi
+      var have = found.known ? (cfg.split ? found.sum : found.max) : null;
+      if (have !== null && have < (cfg.part ? 1 : cfg.full)) continue;
+      var k = cfg.part && have !== null ? Math.min(cfg.full, have) : cfg.full;
+      var train = (txt.match(/(?:^|\s)(\d{3}[ ]?[A-ZА-ЯЎ])(?=\s|$)/m) || [])[1] || '';
+      var note = 'Joy chiqdi! ' + (cfg.route || 'Kuzatuv') + (cfg.date ? ', ' + cfg.date : '') + (train ? ', poyezd ' + train : '') + ': ' +
+        (found.known ? found.sum + ' ta bo\u2018sh joy' : 'joylar soni saytda ko\u2018rsatilmagan') + ' (' + cfg.full + ' yo\u2018lovchi' +
+        (k < cfg.full ? ', ' + k + ' tasi uchun' : '') + ')';
       var id = txt.replace(/\s+/g, ' ').slice(0, 60);
       if (st.skip[id] > now) continue;
       if (!cfg.auto) {
         // Faqat xabar beradi; ro‘yxat o‘zgarmasligi uchun yangilamaydi
         say('Mos poyezd chiqdi. Narxini ko\u2018rib, o\u2018zingiz tanlang');
-        if (!st.told) { st.told = true; notify('Mos poyezd chiqdi, o\u2018zingiz tanlang', 5); }
+        if (st.chk) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
+        if (st.told !== note) { st.told = note; notify(note + '. O\u2018zingiz tanlang', 5); }
         return;
       }
       try { sessionStorage.setItem('urx_train', txt); sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
       if (st.chk) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
+      setK(k);
       fire(b);
       st.lastTrain = id;
       st.enteredAt = now;
       say('\uD83C\uDF89 Poyezd topildi, kirilmoqda...');
-      notify('Poyezdda joy chiqdi, kirilmoqda', 2);
+      notify(note + '. Kirilmoqda', 2);
       return;
     }
     st.told = false;
     // 6 soniyadan keyin poyezdlar ro‘yxati ko‘rinsa muvaffaqiyatli, aks holda xatolik
-    if (st.chk && now - st.chk >= 6000) { st.chk = 0; send({ type: 'check', phase: 'end', ok: navigator.onLine && !/xatolik yuz berdi|server xatosi|ошибка сервера|bad gateway|service unavailable|gateway time/i.test(document.body.innerText) && leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20).length > 0 }); }
+    if (st.chk && now - st.chk >= 6000) { send({ type: 'check', phase: 'end', ok: !st.bad && !siteError(st.chk) && leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20).length > 0 }); st.chk = 0; }
     var ref = cfg.ref * 1000;
     if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
       send({ type: 'check', phase: 'start' });
-      if (s) { fire(s); st.chk = now; } else send({ type: 'check', phase: 'end', ok: false });
+      if (s) { st.bad = false; st.chk = now; fire(s); } else send({ type: 'check', phase: 'end', ok: false });
       st.lastRef = now;
       try { sessionStorage.setItem('urx_lastRef', String(now)); } catch (e) { /* ignore */ }
       say('Yangilandi: ' + new Date().toLocaleTimeString());
@@ -1256,7 +1303,7 @@ function syncRun(list) {
     var open = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
     if (!open) return false;
     // To‘lov oynasi chiqdi: bron qilindi deb hisoblanadi va darhol xabar beriladi
-    if (!st.shownAt) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now) }); }
+    if (!st.shownAt) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now), n: cfg.n }); }
     if (now < st.afterAt) return true;
     st.afterAt = now + 60;
     if (!st.personal) {

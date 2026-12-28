@@ -153,6 +153,8 @@ var once = function(k){ if (Date.now() - (+sessionStorage.getItem(k) || 0) < 600
 var pathOf = function(u){ try { return new URL(u, location.href).pathname.toLowerCase() } catch (e) { return '' } };
 var track = function(method, url){ var path = pathOf(url), r = { t: Date.now(), keep: String(method || 'GET').toUpperCase() !== 'GET' && /pay|order|book|reserv|card|auth|login|passenger/.test(path), path: path }; pend.push(r); return r };
 var finish = function(r, status){
+  // Poyezdlar so‘rovi xato bersa, tekshiruv "Xatolik" deb hisoblanadi
+  if (/trains/.test(r.path) && (status === 0 || status === 403 || status === 429 || status >= 500)) sessionStorage.setItem('urx_apiErr', Date.now());
   var i = pend.indexOf(r); if (i >= 0) pend.splice(i, 1);
   if (status !== 401 || /auth|login/.test(r.path)) return;
   // Token muddati tugaganda bir nechta so‘rov birdan 401 oladi, sayt esa tokenni o‘zi yangilaydi.
@@ -725,6 +727,7 @@ export default function App() {
       sessionStorage.setItem('urxs_pins', JSON.stringify(${JSON.stringify(m.pins || '')}));
       sessionStorage.setItem('urx_open', '1');
       sessionStorage.removeItem('urx_lastRef');
+      sessionStorage.removeItem('urx_k');
       sessionStorage.setItem('urx_q', JSON.stringify(${JSON.stringify(m.q || null)}));
       var url = ${JSON.stringify(m.url || '')};
       if (url) location.href = url;
@@ -1213,7 +1216,8 @@ export default function App() {
       bookedAt.current = Date.now();
       const c = cfgs.current[slot];
       if (c?.free && c.cfg.book) api('/free', freeBody(c, true)).catch(() => setTimeout(() => api('/free', freeBody(c, true)).catch(() => {}), 5000));
-      notify(`Joy band qilindi!${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} To‘lov oynasi ochildi`);
+      const info = c?.cfg || {};
+      notify(`Joy band qilindi!${info.route ? ` ${info.route}: ${m.n || info.n} ta joy (${info.n} yo‘lovchi).` : ''}${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} To‘lov oynasi ochildi`);
       if (!muted) Vibration.vibrate(VIBRATE);
     }
     if (m.type === 'paystep' && payData.current?.slot === slot) payStep(m.step);
