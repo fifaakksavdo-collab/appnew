@@ -7,6 +7,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import * as IntentLauncher from 'expo-intent-launcher';
 import BackgroundService from 'react-native-background-actions';
 import * as Notifications from 'expo-notifications';
+import { findSeats, newSeats, seatText } from './seats';
 import * as FS from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
@@ -152,9 +153,20 @@ var pend = [];
 var once = function(k){ if (Date.now() - (+sessionStorage.getItem(k) || 0) < 60000) return false; sessionStorage.setItem(k, Date.now()); return true };
 var pathOf = function(u){ try { return new URL(u, location.href).pathname.toLowerCase() } catch (e) { return '' } };
 var track = function(method, url){ var path = pathOf(url), r = { t: Date.now(), keep: String(method || 'GET').toUpperCase() !== 'GET' && /pay|order|book|reserv|card|auth|login|passenger/.test(path), path: path }; pend.push(r); return r };
+// Sayt javobi tekshiriladi: poyezdlar ro‘yxati kelgan bo‘lsa "yaxshi", xato kodi yoki error bo‘lsa "xatolik"
+var verdict = function(path, status, body){
+  var dirs = body && body.data && body.data.directions;
+  var list = dirs && dirs.forward && dirs.forward.trains;
+  var named = /trains/.test(path);
+  if (status >= 200 && status < 300 && !(body && body.error) && Array.isArray(list)) {
+    sessionStorage.setItem('urx_apiOk', Date.now());
+    // Ro‘yxat kelishi bilan ilovaga yuboriladi: joy xabari sahifa chizilishini kutmaydi
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'trains', list: list }));
+  }
+  else if ((named && (status === 0 || (status >= 400 && status !== 401))) || (body && body.error && (named || dirs))) sessionStorage.setItem('urx_apiErr', Date.now());
+};
+var jsonOf = function(x){ try { return x.responseType === 'json' ? x.response : JSON.parse(x.responseText) } catch (e) { return null } };
 var finish = function(r, status){
-  // Poyezdlar so‘rovi xato bersa, tekshiruv "Xatolik" deb hisoblanadi
-  if (/trains/.test(r.path) && (status === 0 || status === 403 || status === 429 || status >= 500)) sessionStorage.setItem('urx_apiErr', Date.now());
   var i = pend.indexOf(r); if (i >= 0) pend.splice(i, 1);
   if (status !== 401 || /auth|login/.test(r.path)) return;
   // Token muddati tugaganda bir nechta so‘rov birdan 401 oladi, sayt esa tokenni o‘zi yangilaydi.
@@ -183,11 +195,15 @@ XP.setRequestHeader = function(k, v){
     if (x.status >= 200 && x.status < 300) { sessionStorage.setItem('urx_bearer', Date.now()); sessionStorage.removeItem('urx_401') } else if (x.status === 401) { sessionStorage.removeItem('urx_bearer'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'dead', t: String(v).slice(7) })) } });
   return xhead.apply(this, arguments) };
 XP.open = function(m, u){ this.__m = m; this.__u = String(u); return xopen.apply(this, arguments) };
-XP.send = function(){ var x = this, r = track(x.__m, x.__u); x.addEventListener('loadend', function(){ finish(r, x.status); risk(x) }); return xsend.apply(this, arguments) };
+XP.send = function(){ var x = this, r = track(x.__m, x.__u), aborted = false; x.addEventListener('abort', function(){ aborted = true }); x.addEventListener('loadend', function(){ finish(r, x.status); if (!aborted) verdict(r.path, x.status, jsonOf(x)); risk(x) }); return xsend.apply(this, arguments) };
 var ofetch = window.fetch;
 window.fetch = function(a, o){
   var r = track((o && o.method) || (a && a.method), (a && a.url) || String(a));
-  return ofetch.apply(this, arguments).then(function(res){ finish(r, res.status); return res }, function(err){ finish(r, 0); throw err });
+  return ofetch.apply(this, arguments).then(function(res){
+    finish(r, res.status);
+    try { res.clone().json().then(function(j){ verdict(r.path, res.status, j) }, function(){ verdict(r.path, res.status, null) }) } catch (e) {}
+    return res;
+  }, function(err){ finish(r, 0); if (!err || err.name !== 'AbortError') verdict(r.path, 0, null); throw err });
 };
 setInterval(function(){
   if (window.__logging || /pay/i.test(location.pathname) || document.querySelector('input[autocomplete^=cc-]')) return;
@@ -960,10 +976,12 @@ export default function App() {
       const send = () => api('/sync', m.data).then(r => r.grant && toUi({ type: 'panel', grant: r.grant }));
       send().catch(() => setTimeout(() => send().catch(() => {}), 3000));
     }
+    if (m.a === 'why') api('/remind', { key: m.key, text: m.text }).catch(() => {});
+    if (m.a === 'clearchecks') { checks.current = 0; bgStatus(); }
     if (m.a === 'redeem') api('/redeem', { code: m.code, dev: m.dev }).then(r => toUi({ type: 'redeem', code: r.code, error: r.error })).catch(() => toUi({ type: 'redeem' }));
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
     if (m.a === 'apply') {
-      cfgs.current[m.slot] = m; fails.current[m.slot] = 0; held.current[m.slot] = 0;
+      cfgs.current[m.slot] = m; seen.current[m.slot] = {}; fails.current[m.slot] = 0; held.current[m.slot] = 0;
       paused.current = paused.current.filter(i => i !== m.slot);
       if (gone.current && m.cfg.on) { paused.current.push(m.slot); toUi({ type: 'err', text: 'Avval Profilda akkauntga kiring, kuzatuv shundan keyin boshlanadi' }); return; }
       // Oynada hamroh qo‘shilayotgan bo‘lsa, kuzatuv u tugagach boshlanadi
@@ -1153,6 +1171,7 @@ export default function App() {
   const okSlots = useRef([]);
   const lastOk = useRef(0); // oxirgi tasdiqlangan ulanish vaqti
   const bookedAt = useRef(0);
+  const relogAt = useRef([]);
   const retry = useRef([]);
   // To‘lov sahifasi yangilanmaydi
   const reloadSite = i => payData.current?.slot !== i && webs.current[i]?.injectJavaScript("if (!/pay/i.test(location.pathname)) location.reload(); true;");
@@ -1171,8 +1190,20 @@ export default function App() {
     update(n ? 'spin_icon' : 'notification_icon').catch(() => update('notification_icon').catch(() => {}));
   };
 
+  const seen = useRef([]);
   const onSite = slot => e => {
     const m = { ...parse(e), slot };
+    if (m.type === 'trains') {
+      const cfg = cfgs.current[slot]?.cfg;
+      if (!active.current[slot] || !cfg) return;
+      const { fresh, next } = newSeats(findSeats(m.list, cfg), seen.current[slot] || {});
+      seen.current[slot] = next;
+      if (fresh.length) {
+        notify(seatText(fresh, cfg.route));
+        if (!muted) Vibration.vibrate(VIBRATE);
+      }
+      return;
+    }
     if (m.type === 'sess') { if (!gone.current) keepSess(m.d); return; }
     if (m.type === 'dead') { deadTok.current = m.t; if (saved.current?.token === m.t) dropSess(); return; }
     if (slot === syncSlot.current) {
@@ -1246,6 +1277,8 @@ export default function App() {
       }
     }
     if (m.type === 'check' && m.phase !== 'start') { checks.current++; bgStatus(); }
+    if (m.type === 'why') toUi(m);
+    if (m.type === 'needlogin' && Date.now() - (relogAt.current[slot] || 0) > 60000) { relogAt.current[slot] = Date.now(); toUi({ type: 'relog' }); }
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
     else if (['watch', 'tg', 'pay', 'paycancel', 'state', 'current', 'check', 'unpaid'].includes(m.type)) toUi(m.type === 'state' ? { ...m, login: m.login || okSlots.current.some(Boolean) } : m);

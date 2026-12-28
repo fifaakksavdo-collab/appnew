@@ -285,7 +285,7 @@ function GM_setValue(k, v) {
   function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; st.discN = 0; }
 
   function setOn(v) {
-    cfg.on = v; GM_setValue('on', v); $('ur_on').checked = v;
+    cfg.on = v; GM_setValue('on', v); $('ur_on').checked = v; setChk(0);
     say(v ? 'Yoqildi' : 'To\u2018xtatilgan: davom etish uchun \u25B6 ni bosing'); showTip(8000);
     resetRun(); st.usedSplit = []; st.booked = false; st.pend = null; st.pay = false;
   }
@@ -1237,6 +1237,11 @@ function syncRun(list) {
     return any ? res : null;
   }
 
+  // Javobi kutilayotgan "Izlash": sahifa qayta yuklansa ham yo‘qolmaydi
+  function setChk(t) { st.chk = t; try { sessionStorage.setItem('urx_chk', String(t)); } catch (e) { /* ignore */ } }
+  function endChk(ok) { setChk(0); send({ type: 'check', phase: 'end', ok: ok }); }
+  function apiFail(since) { try { return +sessionStorage.getItem('urx_apiErr') >= since; } catch (e) { return false; } }
+
   var ERR = /xatolik yuz berdi|server xatosi|ошибка сервера|bad gateway|service unavailable|gateway time/i;
   function siteError(since) {
     var api = 0;
@@ -1277,7 +1282,7 @@ function syncRun(list) {
         // Faqat xabar beradi; ro‘yxat o‘zgarmasligi uchun yangilamaydi
         var why_ = cfg.book ? '\u201CTopilsa o\u2018zi kirsin\u201D o\u2018chiq' : 'Avto-bron o\u2018chiq (tarif limiti tugagan yoki yo\u2018lovchilar soni limitdan ko\u2018p)';
         say(why_ + '. O\u2018zingiz tanlang');
-        if (st.chk && apiOk(st.chk)) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
+        if (st.chk && apiOk(st.chk)) endChk(true);
         if (st.told !== note) { st.told = note; why(why_); notify(note + '. ' + why_ + '. O\u2018zingiz tanlang', 5); }
         return;
       }
@@ -1291,7 +1296,7 @@ function syncRun(list) {
         continue;
       }
       try { sessionStorage.setItem('urx_train', txt); if (!hit.n) sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
-      if (st.chk && apiOk(st.chk)) { st.chk = 0; send({ type: 'check', phase: 'end', ok: true }); }
+      if (st.chk && apiOk(st.chk)) endChk(true);
       setK(k);
       fire(b, [0, 2, 1][hit.n]);
       hit.at = now;
@@ -1302,18 +1307,19 @@ function syncRun(list) {
       return;
     }
     st.told = false;
-    // 6 soniyadan keyin poyezdlar ro‘yxati ko‘rinsa muvaffaqiyatli, aks holda xatolik
-    // Faqat sayt javobi kelgani tasdiqlansa hisoblanadi; javobsiz urinish sanalmaydi
+    // Har bir "Izlash" bir marta sanaladi: sayt javobi yaxshi bo‘lsa "yaxshi", aks holda "xatolik"
     if (st.chk && now - st.chk >= 1000) {
-      var bad = st.bad || siteError(st.chk), good = !bad && apiOk(st.chk);
-      if (good || bad) { send({ type: 'check', phase: 'end', ok: good }); st.chk = 0; }
-      else if (now - st.chk > 9000) st.chk = 0;
+      var age = now - st.chk;
+      if (apiOk(st.chk)) endChk(true);
+      else if (apiFail(st.chk) || !navigator.onLine || (age > 5000 && (st.bad || siteError(st.chk))) || age > 20000) endChk(false);
     }
     var ref = cfg.ref * 1000;
+    // Oldingi so‘rov javobi kelmaguncha qayta bosilmaydi
+    if (st.chk) { say('Sayt javobi kutilmoqda...'); return; }
     if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
       send({ type: 'check', phase: 'start' });
-      if (s) { st.bad = false; st.chk = now; fire(s); } 
+      if (s) { st.bad = false; setChk(now); fire(s); } 
       st.lastRef = now;
       try { sessionStorage.setItem('urx_lastRef', String(now)); } catch (e) { /* ignore */ }
       say('Yangilandi: ' + new Date().toLocaleTimeString());
@@ -1385,6 +1391,7 @@ function syncRun(list) {
     }
   }
 
+  try { var saved = +sessionStorage.getItem('urx_chk') || 0; st.chk = cfg.on && Date.now() - saved < 30000 ? saved : 0; } catch (e) { /* ignore */ }
   if (!cfg.on) { say('To\u2018xtatilgan: davom etish uchun \u25B6 ni bosing'); showTip(15000); }
   var uiKey = '';
   function updateUI() {
@@ -1473,6 +1480,6 @@ function syncRun(list) {
     tick();
   }
   try { chrome.runtime.onMessage.addListener(function (m) { if (m.type === 'tick') run(); }); } catch (e) { /* ignore */ }
-  run();
+  // Birinchi qadam biroz keyin: avval ilova sayt so‘rovlarini kuzatishni o‘rnatib oladi
   setInterval(run, 50);
 })();

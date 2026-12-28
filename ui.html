@@ -450,6 +450,7 @@ function info(e,id){if(e.target.closest('button'))return;const w=S.watches.find(
 const yn=x=>x=='0'?'Yo‘q':'Ha',pick_=(m,k,d)=>m[k]||k||d;
 const list=[['Yo‘nalish',w.from+' → '+w.to],['Sana',w.date],['Poyezd raqami',w.train||'Hammasi'],['Poyezd turi',pick_({'afrosiyob|afrosiyab':'Afrosiyob',sharq:'Sharq',nasaf:'Nasaf'},w.kind,'Hammasi')],['Vagon turi',pick_({kupe:'Kupe',plaskart:'Plaskart',sv:'SV','o.rindiq':'O‘rindiq',ekonom:'Ekonom',biznes:'Biznes',vip:'VIP'},w.cls,'Barchasi')],['Joy',pick_({low:'Pastki',up:'Tepa'},w.berth,'Farqi yo‘q')],['Eng yuqori narx',+w.max?w.max+' so‘m':'Cheklanmagan'],['Yo‘lovchilar',w.names||'Kiritilmagan'],['Yo‘lovchi soni',w.n||1],['Avto-bron',yn(w.book)],['Topilsa o‘zi kirsin',yn(w.auto)],['Joylashuv',w.split?'Turli vagon ham bo‘ladi':w.near=='0'?'Bir vagonda':'Yonma-yon'],['Bron tartibi',w.mode=='part'?'Alohida ham':'Faqat birga'],['Tekshirish oralig‘i',ref_(w)+' soniya']];
 sheet(['i',''],'Kuzatuv ma’lumotlari','<div class="det">'+list.map(([k,x])=>`<div class="row"><small>${k}</small><b>${h(x)}</b></div>`).join('')+'</div>')}
+function clearChecks(){S.watches.forEach(w=>{w.total=w.okN=w.errN=0});post({a:'clearchecks'});draw();panelSync(true)}
 function watchCard(w){const i=S.watches.indexOf(w),d=String(w.date).split('-'),on=w.active,lv=on&&!!L[w.slot];if(on)w.since=w.since||Date.now();
 return `<div class="wc ${on?'':'off'}" data-id="${w.id}" onclick="info(event,${w.id})">
 <div class="k-h"><div class="k-top"><span class="k-state"><span class="dot ${lv?'g':''}"></span>${!on?'To‘xtatilgan':lv?'Kuzatilyapti':'Saytda qidirilmoqda'}</span>${sw(on,`toggle(${i})`)}</div>
@@ -458,7 +459,8 @@ return `<div class="wc ${on?'':'off'}" data-id="${w.id}" onclick="info(event,${w
 ${w.berth||w.split||w.mode=='part'?`<div class="k-x">${w.berth?(w.berth=='low'?'Pastki o‘rin':'Tepa o‘rin'):''} ${w.split?'Turli vagon':''} ${w.mode=='part'?'Alohida ham':''}</div>`:''}
 <div class="k-cd"><small>${on?'Keyingi tekshiruv':'To‘xtatilgan'}</small><div><b class="left">${ringText(w)}</b> soniya</div></div>
 <div class="k-st">Tekshiruv ${w.total||0} · Yaxshi ${w.okN||0} · Xatolik ${w.errN||0}</div>
-${locked()?`<button class="lk" onclick="lockInfo()">${SI.lock} Avto-bron qulflangan</button>`:''}<div class="wc-foot">${on?`<small class="el">${hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since)}</small>`:'<small></small>'}<button class="x" onclick="editW(${i})">Sozlash</button><button class="x" onclick="drop(${i})">O‘chirish</button></div></div>`}
+${S.chk==w.id?`<div class="k-st">Jami ${w.total||0} · Yaxshi ${w.okN||0} · Xatolik ${w.errN||0} <button class="x" onclick="event.stopPropagation();clearChecks()">Tozalash</button></div>`:''}
+${locked()?`<button class="lk" onclick="lockInfo()">${SI.lock} Avto-bron qulflangan</button>`:''}<div class="wc-foot">${on?`<small class="el">${hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since)}</small>`:'<small></small>'}<button class="x" onclick="event.stopPropagation();S.chk=S.chk==${w.id}?0:${w.id};draw()">Tekshiruvlar</button><button class="x" onclick="editW(${i})">Sozlash</button><button class="x" onclick="drop(${i})">O‘chirish</button></div></div>`}
 setInterval(()=>document.querySelectorAll('.wc[data-id]').forEach(c=>{const w=S.watches.find(x=>x.id==c.dataset.id);if(!w||!w.active)return;const e=c.querySelector('.el'),x=left_(w);if(e)e.textContent=hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since);c.querySelector('.left').textContent=ringText(w)}),500);
 function paxFields(i){const p={},d=String(p.birth||'--').split('-');
 return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}<small>Tug‘ilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${inp('doc'+i,'Pasport seriya va raqami (AA1234567)',p.doc||'')}<small>Hujjat berilgan viloyat</small><select id="reg${i}" style="width:100%;min-height:48px;border-radius:14px;margin:4px 0 10px;padding:0 10px"><option value="">Viloyatni tanlang</option>${['Toshkent shahri', 'Toshkent viloyati', 'Andijon', 'Buxoro', 'Farg‘ona', 'Jizzax', 'Xorazm', 'Namangan', 'Navoiy', 'Qashqadaryo', 'Qoraqalpog‘iston', 'Samarqand', 'Sirdaryo', 'Surxondaryo'].map(r=>`<option ${p.reg==r?'selected':''}>${r}</option>`).join('')}</select><input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>`}
@@ -765,7 +767,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!S.botOk)
 // Admin panelga holat yuboriladi. Login, parol va yo‘lovchi ma’lumotlari yuborilmaydi
 function panelSync(force){const p=plan(),data={key:S.key,dev:S.dev,linked:!!S.login,saved:!!S.hasP,plan:p.id,used:p.used||0,seats:p.seats,until:p.until||0,
 tickets:S.tickets.slice(0,30).map(t=>({route:t.route,train:t.train,date:t.date,car:t.car,seats:t.seats,price:t.price,paid:!!t.paid,at:t.at})),
-watches:S.watches.slice(0,20).map(w=>({from:w.from,to:w.to,date:w.date,train:w.train,n:w.n,book:!!+w.book,active:!!w.active,total:w.total||0,ok:w.okN||0,err:w.errN||0,live:!!(w.active&&L[w.slot])}))};
+relog:S.relog||0,build:S.build||'',lastWhy:S.why_||'',watches:S.watches.slice(0,20).map(w=>({kind:w.kind,cls:w.cls,berth:w.berth,max:w.max,ref:w.ref,auto:w.auto!='0',split:!!+w.split,part:w.mode=='part',since:w.since,lastAt:w.lastAt,from:w.from,to:w.to,date:w.date,train:w.train,n:w.n,book:!!+w.book,active:!!w.active,total:w.total||0,ok:w.okN||0,err:w.errN||0,live:!!(w.active&&L[w.slot])}))};
 // Muhim o‘zgarish darhol, hisoblagichlar esa har 20 soniyada yuboriladi
 const sig=JSON.stringify(data,(k,v)=>['total','ok','err'].includes(k)?undefined:v),now=Date.now();
 if(!force&&sig===panelSig&&now-panelAt<20000)return;panelSig=sig;panelAt=now;post({a:'panel',data})}
@@ -789,6 +791,8 @@ if(e.type=='bot'){S.botOk=!!e.linked;if(e.err)warn(e.err);draw();return}
 if(e.type=='ticket'){S.sending=false;if(e.ok){ATT=null;S.draft='';draw();warn('Murojaat yuborildi. Javob botga keladi.')}else{draw();warn(e.err||'Yuborilmadi. Internetni tekshiring.')}return}
 if(e.type=='tguser'){S.tg=e.name;S.tgPhoto=e.photo||'';S.open='';draw();return}
 if(e.type=='stations'){found=e;paint&&paint();return}
+if(e.type=='why'){post({a:'why',key:S.key,text:e.text});S.why_=e.text;return}
+if(e.type=='relog'){S.relog=(S.relog||0)+1;save();panelSoon();return}
 if(e.type=='watch')L[e.slot]=e.on;
 if(e.type=='sync'){flying.delete(e.doc);S.synced=S.synced||{};S.synced[e.doc]=e.ok?'ok':'err';S.why=S.why||{};S.why[e.doc]=e.ok?'':e.msg||''}
 if(e.type=='check'){const w=S.watches.find(x=>x.active&&x.slot===e.slot);if(w){if(e.phase=='start')w.lastAt=Date.now();else{w.total=(w.total||0)+1;e.ok?w.okN=(w.okN||0)+1:w.errN=(w.errN||0)+1}}}
