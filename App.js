@@ -15,6 +15,7 @@ import * as Application from 'expo-application';
 import code from './code';
 import ui from './uihtml';
 import VER from './ver';
+import { captureRef } from 'react-native-view-shot';
 
 // GitHub Releases'dagi oxirgi versiyani tekshiradi. Yangisi bo‘lsa raqamini qaytaradi
 const RELEASE = `https://github.com/${VER.repo}/releases/latest/download/`;
@@ -92,6 +93,9 @@ const notify = body => Notifications.scheduleNotificationAsync({ content: conten
 const tgContact = () => SecureStore.getItemAsync('tguser').catch(() => null);
 const report = async m => fetch(SERVER + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, tg: await tgContact() }) }).catch(() => {});
 const SITE = 'https://eticket.uzrailpass.uz/uz/home';
+// Xato skrinshotida shaxsiy ma’lumotlar xiralashtiriladi
+const MASK = `(function(){var s=document.createElement('style');s.id='urx_mask';s.textContent='input,select,textarea,ng-select,app-pages-passenger-add,.added-passengers,.ng-dropdown-panel,[class*=user],[class*=profile]{filter:blur(9px)!important}';document.documentElement.appendChild(s)})();true;`;
+const UNMASK = `(function(){var s=document.getElementById('urx_mask');if(s)s.remove()})();true;`;
 // Sayt WebView'ni bloklamasligi uchun oddiy Chrome sifatida ko‘rinadi
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
 
@@ -218,13 +222,23 @@ window.__urxLogin = function(u, p){
   var type = function(el, v){ el.focus(); el.select(); try { document.execCommand('insertText', false, v) } catch (e) {} el.dispatchEvent(new Event('blur', { bubbles: true })) };
   var q = function(s, root){ return Array.from((root || document).querySelectorAll(s)).filter(vis) };
   var done = function(r){ clearInterval(iv); window.__logging = false; window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'auth', result: r })) };
-  var mail = u.indexOf('@') > 0, digits = u.replace(/\\D/g, '').slice(-9), typed = 0, wait = 0;
+  var mail = u.indexOf('@') > 0, digits = u.replace(/\\D/g, '').slice(-9), typed = 0, wait = 0, again = false, seen = false, hold = 0;
   var iv = setInterval(function(){
     var pw = q('input[formcontrolname=password], input[type=password]')[0];
     var form = pw && (pw.closest('form') || document.body);
     if (!sent && !pw && n > 3 && urxIn()) return done('ok');
     if (++n > 45) return done(sent ? 'fail' : urxIn() ? 'ok' : 'noform');
-    if (sent) { if (!pw && (urxIn() || location.pathname.indexOf('/auth') < 0)) done('ok'); return }
+    if (sent) {
+      if (!pw && (urxIn() || location.pathname.indexOf('/auth') < 0)) return done('ok');
+      // Robot tekshiruvi o‘tmadi degan yozuv chiqsa, u yo‘qolgach "Kirish" faqat yana bir marta bosiladi
+      if (!again) {
+        var robot = /robot emasligingiz|не робот|робот[\\s\\S]{0,60}не подтвержд|не подтвержд[\\s\\S]{0,60}робот/i.test(document.body.innerText || '');
+        if (robot && !seen) { seen = true; n = 5 }
+        else if (!robot && seen) { again = true; sent = false; hold = 1; n = 0 }
+      }
+      return;
+    }
+    if (hold > 0) { hold--; return }
     if (!pw) { var a = q('a.login-link')[0]; if (a && n % 6 === 1) a.click(); return }
     var user = q('input', form).filter(function(e){ if (e === pw || /^(password|checkbox|radio|hidden)$/.test(e.type)) return false; var k = (e.getAttribute('formcontrolname') || '') + ' ' + e.type + ' ' + e.placeholder; return mail ? /mail|pochta|login/i.test(k) : /phone|tel|998/i.test(k) })[0];
     if (!user) { var tab = q('button, a, li, div, span').filter(function(e){ return e.textContent.trim().toUpperCase() === (mail ? 'POCHTA' : 'TELEFON') }).pop(); if (tab) tab.click(); return }
@@ -600,6 +614,10 @@ export default function App() {
     return () => sub.remove();
   }, []);
   const webs = useRef([]);
+  const shots = useRef([]);
+  const who = useRef({});
+  const shotAt = useRef({});
+  const urls = useRef([]);
   const shown = useRef(0);
   const [view, setView] = useState(0);
   const web = { get current() { return webs.current[shown.current]; } };
@@ -756,6 +774,23 @@ export default function App() {
 
   const cfgs = useRef([]);
   const fails = useRef([]);
+  // Saytda xato chiqsa ekran surati admin botga yuboriladi
+  const sendShot = async (slot, text) => {
+    const id = slot + text;
+    if (!who.current.key || Date.now() - (shotAt.current[id] || 0) < 300000) return;
+    if (payData.current?.slot === slot || /\/pay/i.test(urls.current[slot] || '')) return;
+    shotAt.current[id] = Date.now();
+    let img = '';
+    try {
+      webs.current[slot]?.injectJavaScript(MASK);
+      await new Promise(r => setTimeout(r, 350));
+      img = await captureRef(shots.current[slot], { format: 'jpg', quality: 0.6, result: 'base64' });
+    } catch {}
+    webs.current[slot]?.injectJavaScript(UNMASK);
+    const c = cfgs.current[slot]?.cfg || {};
+    fetch(SERVER + '/shot', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...who.current, text, img, route: c.route, date: c.date, cls: c.cls, n: c.n, build: VER.build }) }).catch(() => {});
+  };
   const applyCfg = m => {
     webs.current[m.slot]?.injectJavaScript(`(function(){
       if (location.hostname !== 'eticket.uzrailpass.uz') return;
@@ -876,9 +911,20 @@ export default function App() {
     })(); true;`));
     toUi({ type: 'state', login: false, text: '' });
   };
-  // Sessiya tugadi: bir marta xabar beriladi, ilova o‘zi qayta kirishga urinmaydi
+  // Sessiya tugadi: saqlangan login va parol bilan bir marta avtomatik qayta kiriladi
+  const autoAt = useRef(0);
   const expire = why => {
     if (gone.current || Date.now() < signing.current) return;
+    // Ketma-ket qayta-qayta urinmaslik uchun: daqiqada ko‘pi bilan bir marta
+    if (why !== 'risk' && Date.now() - autoAt.current > 60000) {
+      autoAt.current = Date.now();
+      halt(CLEAR);
+      SecureStore.getItemAsync('eticket').then(raw => {
+        if (raw) setTimeout(() => login(), 2500);
+        else { const t = 'Akkaunt sessiyasi tugadi. Profilda qayta kiring, kuzatuv o‘zi davom etadi'; notify(t); toUi({ type: 'err', text: t }); }
+      }).catch(() => {});
+      return;
+    }
     halt();
     const text = why === 'risk' ? 'Sayt robot tekshiruvini so‘radi, kuzatuv to‘xtatildi. Birozdan keyin Profilda “Qo‘lda kirish”ni bosing'
       : 'Akkaunt sessiyasi tugadi, kuzatuv to‘xtab turibdi. Profilda qayta kiring, kuzatuv o‘zi davom etadi';
@@ -994,6 +1040,7 @@ export default function App() {
     if (m.a === 'report') report(m.data || m);
     // Admin panel: holat yuboriladi, admin bergan obuna kodi qaytadi
     if (m.a === 'panel') {
+      who.current = { key: m.data?.key, dev: m.data?.dev };
       const send = () => api('/sync', m.data).then(r => r.grant && toUi({ type: 'panel', grant: r.grant }));
       send().catch(() => setTimeout(() => send().catch(() => {}), 3000));
     }
@@ -1031,7 +1078,7 @@ export default function App() {
 
   // Parol faqat shu telefonda, shifrlangan xotirada saqlanadi
   const loginTimer = useRef(null);
-  // Faqat foydalanuvchi "Kirish"ni bosganda, bir marta ishlaydi
+  // "Kirish" bosilganda yoki sessiya tugaganda bir marta ishlaydi
   const login = async () => {
     const slot = [0, 1, 2, 3, 4].find(i => i !== syncSlot.current && payData.current?.slot !== i);
     const raw = await SecureStore.getItemAsync('eticket');
@@ -1280,8 +1327,11 @@ export default function App() {
     if (m.type === 'auth') {
       if (manualRef.current) return;
       toUi(m);
-      // Qayta urinilmaydi: foydalanuvchi "Qo‘lda kirish"ni ochadi
-      if (m.result !== 'ok') { clearInterval(loginTimer.current); gone.current = true; signing.current = 0; }
+      // Muvaffaqiyatsiz bo‘lsa qayta urinilmaydi: foydalanuvchi "Qo‘lda kirish"ni ochadi
+      if (m.result !== 'ok') {
+        clearInterval(loginTimer.current); gone.current = true; signing.current = 0;
+        if (Date.now() - autoAt.current < 90000) notify('Avtomatik kirish o‘tmadi. Profilda qayta kiring');
+      }
       if (m.result === 'ok') {
         lastOk.current = Date.now();
         webs.current.forEach((w, i) => i !== slot && w?.injectJavaScript("document.querySelector('form.login__form') && location.reload(); true;"));
@@ -1298,7 +1348,8 @@ export default function App() {
       }
     }
     if (m.type === 'check' && m.phase !== 'start') { checks.current++; bgStatus(); }
-    if (m.type === 'why') toUi(m);
+    if (m.type === 'why') { toUi(m); sendShot(slot, m.text); }
+    if (m.type === 'shot') sendShot(slot, m.text);
     if (m.type === 'needlogin' && Date.now() - (relogAt.current[slot] || 0) > 60000) { relogAt.current[slot] = Date.now(); toUi({ type: 'relog' }); }
     if (m.type === 'pdf') savePdf(m.data);
     else if (m.type === 'options') setSite(false);
@@ -1312,10 +1363,10 @@ export default function App() {
       <SafeAreaView edges={[]} style={{ flex: 1, backgroundColor: skin.bg }}>
         <StatusBar hidden barStyle={skin.night ? 'light-content' : 'dark-content'} backgroundColor={skin.bg} />
         <View style={{ flex: 1 }}>
-          {[0, 1, 2, 3, 4].map(i => <View key={i} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
+          {[0, 1, 2, 3, 4].map(i => <View key={i} collapsable={false} ref={v => { shots.current[i] = v; }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: view === i ? 1 : 0 }}>
             <WebView ref={w => { webs.current[i] = w; }} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled thirdPartyCookiesEnabled injectedJavaScript={INJECT} onMessage={onSite(i)} onLoadStart={loadStart(i)} onLoad={loadEnd(i)} onError={loadError(i)}
               domStorageEnabled sharedCookiesEnabled setSupportMultipleWindows={false} scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
-              onNavigationStateChange={n => { tgFromUrl(n.url); if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
+              onNavigationStateChange={n => { urls.current[i] = n.url; tgFromUrl(n.url); if (n.url.includes('trains-page')) toUi({ type: 'url', url: n.url, slot: i }); }} />
           </View>)}
           {wipe > 0 && <View style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}><WebView key={wipe} incognito source={{ html: '<p></p>' }} /></View>}
           {lookup && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>

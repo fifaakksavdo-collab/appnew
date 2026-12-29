@@ -519,7 +519,7 @@ function GM_setValue(k, v) {
     setK(cfg.full);
     st.triedCars = []; st.car = null; st.noCar = 0; st.waitUntil = Date.now() + 2000;
     if (cfg.watch && cfg.auto && st.lastTrain) {
-      st.skip[st.lastTrain] = Date.now() + 60000;
+      st.skip[st.lastTrain] = Date.now() + 10000;
       st.lastTrain = '';
       say(text + '. Poyezdlar ro\u2018yxatiga qaytilmoqda');
       // Nega bron bo\u2018lmagani foydalanuvchiga aytiladi (bir sabab 5 daqiqada bir marta)
@@ -1226,6 +1226,7 @@ function syncRun(list) {
     }
   }
 
+  var NOSEAT = /mest\s*yo.q|joy\s*yo.q|o.rin\s*yo.q|\u043c\u0435\u0441\u0442\s*\u043d\u0435\u0442/i;
   // Poyezd kartasi tanlangan tur, vagon va narxga mosmi
   function fits(txt) {
     if (cfg.kind && !new RegExp(cfg.kind, 'i').test(txt)) return false;
@@ -1234,13 +1235,13 @@ function syncRun(list) {
     var parts = marks.map(function (x, k) {
       return { name: x.name, body: txt.slice(x.i + x.name.length, k + 1 < marks.length ? marks[k + 1].i : txt.length) };
     });
-    if (!parts.length) return !cfg.cls && !cfg.max ? { known: false } : null;
+    if (!parts.length) return !cfg.cls && !cfg.max ? { known: false, plain: true } : null;
     var res = { known: true, max: 0, sum: 0 }, any = false;
     parts.forEach(function (q) {
       var names = typesIn(q.name);
       if (cfg.cls && names.indexOf(cfg.cls) < 0 && !(SEATED.indexOf(cfg.cls) >= 0 && names.indexOf('o.rindiq') >= 0)) return false;
       var free = q.body.match(/^\s*[:\-]?\s*(\d+)(?!\d|[ \u00a0,.]\d{3}|[ \u00a0]*(so.?m|sum|uzs|\u0441\u0443\u043c))/i);
-      if (free && +free[1] === 0) return false;
+      if (NOSEAT.test(q.body) || (free && +free[1] === 0)) return false;
       if (cfg.max) {
       var pr = q.body.match(/(\d{1,3}(?:[ \u00a0,.]\d{3})+|\d{4,})\s*(so.?m|sum|uzs|\u0441\u0443\u043c)/i);
       if (!pr || +pr[1].replace(/\D/g, '') > cfg.max) return false;
@@ -1280,9 +1281,10 @@ function syncRun(list) {
       var txt = card.innerText || '';
       if (want && txt.toUpperCase().indexOf(want) < 0) continue;
       if (b.disabled || b.getAttribute('disabled') !== null) continue;
-      if (/mest\s*yo.q|joy\s*yo.q|o.rin\s*yo.q|\u043c\u0435\u0441\u0442\s*\u043d\u0435\u0442/i.test(txt)) continue;
       var found = fits(txt);
       if (!found) continue;
+      // Vagon turlari ajratilmagan kartada umumiy "joy yo'q" yozuvi hisobga olinadi
+      if (found.plain && NOSEAT.test(txt)) continue;
       // Bo‘sh joylar soni: vagonlarga bo‘lish mumkin bo‘lsa yig‘indi, aks holda bitta turdagi eng ko‘pi
       var have = found.known ? (cfg.split ? found.sum : found.max) : null;
       if (have !== null && have < (cfg.part ? 1 : cfg.full)) continue;
@@ -1302,12 +1304,19 @@ function syncRun(list) {
         return;
       }
       // Bosish o\u2018tmasa (sahifa ochilmasa), boshqa usul bilan qayta bosiladi: signal takrorlanmaydi
-      var hit = st.hit && st.hit.id === id && now - st.hit.at < 10000 ? st.hit : (st.hit = { id: id, n: 0, at: 0 });
-      if (hit.n && now - hit.at < 1200) return;
+      var hit = st.hit && st.hit.id === id && now - st.hit.at < 20000 ? st.hit : (st.hit = { id: id, n: 0, at: 0 });
+      if (hit.n && now - hit.at < 4000) return;
       if (hit.n >= 3) {
-        st.hit = null; st.skip[id] = now + 30000;
-        notify('Joy bor, lekin \u201CPoyezdni tanlash\u201D tugmasi ochilmadi. Saytda o\u2018zingiz tanlang', 3);
-        why('poyezd sahifasi ochilmadi');
+        st.hit = null; st.skip[id] = now + 5000;
+        var told = 0;
+        try { told = +sessionStorage.getItem('urx_openFail') || 0; } catch (e) { /* ignore */ }
+        if (now - told > 300000) {
+          try { sessionStorage.setItem('urx_openFail', String(now)); } catch (e) { /* ignore */ }
+          notify('Joy bor, lekin \u201CPoyezdni tanlash\u201D tugmasi ochilmadi. Saytda o\u2018zingiz tanlang', 3);
+          // Saytdagi ogohlantirish matni sababni aniqlashga yordam beradi
+          var al = [].slice.call(document.querySelectorAll('[role=alert],[class*=toast],[class*=alert],.modal-layer')).filter(function (e) { return visible(e) && !panel.contains(e) && e.textContent.trim(); })[0];
+          why('poyezd sahifasi ochilmadi' + (al ? ' (saytda: ' + al.textContent.trim().replace(/\s+/g, ' ').slice(0, 100) + ')' : ''));
+        }
         continue;
       }
       try { sessionStorage.setItem('urx_train', txt); if (!hit.n) sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
@@ -1453,6 +1462,7 @@ function syncRun(list) {
     window.__urxBusy = !!(st.booked || st.pay);
     updateUI();
     if (location.href !== st.lastHref) { st.lastHref = location.href; resetRun(); }
+    if (onCars) st.hit = null;
     if (cfg.on && (onCars || onTrains || st.booked)) keepAwake();
     if (st.booked && cfg.on) { afterTick(); return; }
     if (onTrains && cfg.on && cfg.watch && !st.learning) { trainsTick(); return; }
@@ -1481,10 +1491,24 @@ function syncRun(list) {
     notify('Qadam to\u2018xtab qoldi, kuzatuv qayta boshlandi. Buyurtmalarni ham tekshiring', 2);
     location.href = sessionStorage.getItem('urx_trainsUrl') || '/uz/home';
   }
+  // Bron jarayonida sayt xato ko‘rsatsa, ilova ekranni suratga oladi
+  var errSeen = '', errAt = 0;
+  function watchErrors(now) {
+    if (!cfg.on || now - errAt < 500 || location.href.indexOf('/pay') >= 0) return;
+    errAt = now;
+    if (!st.booked && location.href.indexOf('cars-page') < 0 && !st.hit) return;
+    var box = [].slice.call(document.querySelectorAll('[role=alert],[class*=toast],[class*=alert],.modal-layer')).filter(function (e) {
+      return visible(e) && !panel.contains(e) && /xato|xatolik|bo.lmadi|mumkin emas|rad etil|band qilingan|ошибка|не удалось|error/i.test(e.textContent);
+    })[0];
+    var text = box ? box.textContent.trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '***').slice(0, 150) : '';
+    if (text && text !== errSeen) send({ type: 'shot', text: 'Saytda xato: ' + text });
+    errSeen = text;
+  }
   function run() {
     var now = Date.now();
     if (now - lastTick < 45) return;
     lastTick = now;
+    watchErrors(now);
     unstick(now);
     var need = !!(cfg.on && (st.booked || (cfg.watch && location.href.indexOf('trains-page') >= 0) ||
       (!st.finished && location.href.indexOf('cars-page') >= 0)));
