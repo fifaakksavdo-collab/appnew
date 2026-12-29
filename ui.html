@@ -462,30 +462,42 @@ ${w.berth||w.split||w.mode=='part'?`<div class="k-x">${w.berth?(w.berth=='low'?'
 ${S.chk==w.id?`<div class="k-st">Jami ${w.total||0} · Yaxshi ${w.okN||0} · Xatolik ${w.errN||0} <button class="x" onclick="event.stopPropagation();clearChecks()">Tozalash</button></div>`:''}
 ${locked()?`<button class="lk" onclick="lockInfo()">${SI.lock} Avto-bron qulflangan</button>`:''}<div class="wc-foot">${on?`<small class="el">${hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since)}</small>`:'<small></small>'}<button class="x" onclick="event.stopPropagation();S.chk=S.chk==${w.id}?0:${w.id};draw()">Tekshiruvlar</button><button class="x" onclick="editW(${i})">Sozlash</button><button class="x" onclick="drop(${i})">O‘chirish</button></div></div>`}
 setInterval(()=>document.querySelectorAll('.wc[data-id]').forEach(c=>{const w=S.watches.find(x=>x.id==c.dataset.id);if(!w||!w.active)return;const e=c.querySelector('.el'),x=left_(w);if(e)e.textContent=hold()?'To‘lov kutilmoqda, pauzada':'Yoqilganiga '+elapsed(w.since);c.querySelector('.left').textContent=ringText(w)}),500);
+const DT=['O‘zbekiston passporti','Shaxsni tasdiqlovchi hujjat (UZ)','Xorijiy pasport (RU)','Tug‘ilganlik haqida guvohnoma (UZ)','Xorijiy hujjat'];
+const CN=["O‘zbekiston", "Rossiya", "Qozogʻiston", "Qirgʻiziston", "Tojikiston", "Turkmaniston", "Afgʻoniston", "Albaniya", "Amerika Qo‘shma Shtatlari", "Andorra", "Angola", "Antigua va Barbuda", "Argentina", "Armaniston", "Avstraliya", "Avstriya", "Bagama orollari", "Bahrayn", "Bangladesh", "Barbados", "Belarus", "Belgiya", "Beliz", "Benin", "Birlashgan Arab Amirliklari", "Bolgariya", "Boliviya", "Bosniya va Gertsegovina", "Botsvana", "Braziliya", "Bruney", "Burkina-Faso", "Burundi", "Butan", "Buyuk Britaniya", "Chad", "Chernogoriya", "Chexiya", "Chili", "Daniya", "Dominika", "Dominikan Respublikasi", "Efiopiya", "Ekvador", "Ekvatorial Gvineya", "Eritreya", "Eron", "Estoniya", "Falastin hududlari", "Fiji", "Filippin", "Finlyandiya", "Fransiya", "Gabon", "Gaiti", "Gambiya", "Gana", "Gayana", "Germaniya", "Gonduras", "Grenada", "Gretsiya", "Gruziya", "Gvatemala", "Gvineya", "Gvineya-Bisau", "Hindiston", "Indoneziya", "Iordaniya", "Irlandiya", "Iroq", "Islandiya", "Ispaniya", "Isroil", "Italiya", "Janubiy Afrika Respublikasi", "Janubiy Koreya", "Janubiy Sudan", "Jazoir", "Jibuti", "Kabo-Verde", "Kambodja", "Kamerun", "Kanada", "Keniya", "Kipr", "Kiribati", "Kolumbiya", "Komor orollari", "Kongo – Brazzavil", "Kongo – Kinshasa", "Kosta-Rika", "Kot-d’Ivuar", "Kuba", "Laos", "Latviya", "Lesoto", "Liberiya", "Litva", "Livan", "Liviya", "Lixtenshteyn", "Lyuksemburg", "Madagaskar", "Malavi", "Malayziya", "Maldiv orollari", "Mali", "Malta", "Markaziy Afrika Respublikasi", "Marokash", "Marshall orollari", "Mavrikiy", "Mavritaniya", "Meksika", "Mikroneziya", "Misr", "Moldova", "Monako", "Mongoliya", "Mozambik", "Myanma (Birma)", "Namibiya", "Nauru", "Nepal", "Niderlandiya", "Niger", "Nigeriya", "Nikaragua", "Norvegiya", "Ozarbayjon", "Palau", "Panama", "Papua – Yangi Gvineya", "Paragvay", "Peru", "Pokiston", "Polsha", "Portugaliya", "Qatar", "Quvayt", "Ruanda", "Ruminiya", "Salvador", "Samoa", "San-Marino", "San-Tome va Prinsipi", "Saudiya Arabistoni", "Senegal", "Sent-Kits va Nevis", "Sent-Lyusiya", "Sent-Vinsent va Grenadin", "Serbiya", "Seyshel orollari", "Shimoliy Koreya", "Shimoliy Makedoniya", "Shri-Lanka", "Shvetsiya", "Shveytsariya", "Singapur", "Slovakiya", "Sloveniya", "Solomon orollari", "Somali", "Sudan", "Surinam", "Suriya", "Svazilend", "Syerra-Leone", "Tailand", "Tanzaniya", "Tayvan", "Timor-Leste", "Togo", "Tonga", "Trinidad va Tobago", "Tunis", "Turkiya", "Tuvalu", "Uganda", "Ukraina", "Ummon", "Urugvay", "Vanuatu", "Vatikan", "Venesuela", "Vengriya", "Vyetnam", "Xitoy", "Xorvatiya", "Yaman", "Yamayka", "Yangi Zelandiya", "Yaponiya", "Zambiya", "Zimbabve"];
+const fsel=(id,label,list,val)=>`<label>${label}<select id="${id}" class="fsel">${list.map(x=>`<option ${x==val?'selected':''}>${x}</option>`).join('')}</select></label>`;
+function docSync(i){const c=$i('cn'+i).value=='O‘zbekiston';$i('regbox'+i).hidden=!c;if(!c)$i('reg'+i).value='';const no=$i('nomid'+i).checked;$i('mid'+i).disabled=no;if(no)$i('mid'+i).value=''}
+document.addEventListener('change',e=>{const m=(e.target.id||'').match(/^(cn|nomid)(\d)$/);if(m)docSync(+m[2])});
+const KF=['last','first','mid','birth','doc','sex','dtype','cn'];
+function kidFields(i,k){k=k||{};return `<button type="button" class="kidbtn" id="kidbtn${i}" onclick="kidToggle(${i})" ${k.doc?'hidden':''}>+ 5 yoshgacha bola qo‘shish (joysiz)</button><fieldset class="kid" id="kid${i}" ${k.doc?'':'hidden'}><div class="row"><b>Bola, joy berilmaydi</b><button type="button" class="x" onclick="kidToggle(${i})">Olib tashlash</button></div>${inp('klast'+i,'Familiya',k.last||'')}${inp('kfirst'+i,'Ism',k.first||'')}${inp('kmid'+i,'Otasining ismi (ixtiyoriy)',k.mid||'')}<label>Tug‘ilgan sana<input type="date" id="kbirth${i}" value="${h(k.birth||'')}"></label><label>Jins<select id="ksex${i}" class="fsel"><option value="">Tanlang</option><option value="M" ${k.sex=='M'?'selected':''}>Erkak</option><option value="F" ${k.sex=='F'?'selected':''}>Ayol</option></select></label>${fsel('kdtype'+i,'Hujjat turi',DT,k.dtype||DT[3])}${inp('kdoc'+i,'Hujjat seriya va raqami',k.doc||'')}${fsel('kcn'+i,'Hujjat bergan davlat',CN,k.cn||CN[0])}</fieldset>`}
+function kidToggle(i){const b=$i('kid'+i),open=b.hidden;b.hidden=!open;$i('kidbtn'+i).hidden=open;if(!open)b.querySelectorAll('input').forEach(x=>x.value='')}
+function setKid(i,k){const open=!!(k&&k.doc);$i('kid'+i).hidden=!open;$i('kidbtn'+i).hidden=open;KF.forEach(f=>$i('k'+f+i).value=(k&&k[f])||(f=='dtype'?DT[3]:f=='cn'?CN[0]:''))}
+function readKid(i){if($i('kid'+i).hidden)return {};const k={};KF.forEach(f=>{const x=v('k'+f+i).trim();k[f]=['last','first','mid','doc'].includes(f)?x.toUpperCase():x});k.doc=k.doc.replace(/\s/g,'');
+const on=($i('date')&&v('date'))||iso(0),lim=(+on.slice(0,4)-5)+on.slice(4);
+const err=!k.last||!k.first?'bolaning familiya va ismini kiriting':!k.birth?'bolaning tug‘ilgan sanasini kiriting':k.birth>iso(0)?'bolaning tug‘ilgan sanasi noto‘g‘ri':k.birth<=lim?'bola safar kuni 5 yoshga to‘lgan, unga alohida chipta kerak':!k.sex?'bolaning jinsini tanlang':!/\d/.test(k.doc)?'bolaning hujjat raqamini kiriting':'';return {kid:k,err}}
 function paxFields(i){const p={},d=String(p.birth||'--').split('-');
-return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}${inp('mid'+i,'Otasining ismi (xorijga chiptada shart)',p.mid||'')}<small>Tug‘ilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${inp('doc'+i,'Pasport seriya va raqami (AA1234567)',p.doc||'')}<small>Hujjat berilgan viloyat</small><select id="reg${i}" style="width:100%;min-height:48px;border-radius:14px;margin:4px 0 10px;padding:0 10px"><option value="">Viloyatni tanlang</option>${['Toshkent shahri', 'Toshkent viloyati', 'Andijon', 'Buxoro', 'Farg‘ona', 'Jizzax', 'Xorazm', 'Namangan', 'Navoiy', 'Qashqadaryo', 'Qoraqalpog‘iston', 'Samarqand', 'Sirdaryo', 'Surxondaryo'].map(r=>`<option ${p.reg==r?'selected':''}>${r}</option>`).join('')}</select><input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>`}
+return `${inp('last'+i,'Familiya',p.last||'')}${inp('first'+i,'Ism',p.first||'')}${inp('mid'+i,'Otasining ismi (xorijga chiptada shart)',p.mid||'')}<label class="ck"><input type="checkbox" id="nomid${i}" ${p.nomid?'checked':''}>Sharifi yo‘q</label><small>Tug‘ilgan sana</small><div class="dob">${[['bd','Kun',d[2],2],['bm','Oy',d[1],2],['by','Yil',d[0],4]].map(([k,t,x,l])=>`<input id="${k}${i}" inputmode="numeric" maxlength="${l}" placeholder="${t}" aria-label="${t}" value="${h(x||'')}">`).join('')}</div>${fsel('dtype'+i,'Hujjat turi',DT,p.dtype||DT[0])}${inp('doc'+i,'Hujjat seriya va raqami',p.doc||'')}${fsel('cn'+i,'Hujjat bergan davlat',CN,p.cn||CN[0])}<div id="regbox${i}"><small>Hujjat berilgan viloyat</small><select class="fsel" id="reg${i}"><option value="">Viloyatni tanlang</option>${['Toshkent shahri', 'Toshkent viloyati', 'Andijon', 'Buxoro', 'Farg‘ona', 'Jizzax', 'Xorazm', 'Namangan', 'Navoiy', 'Qashqadaryo', 'Qoraqalpog‘iston', 'Samarqand', 'Sirdaryo', 'Surxondaryo'].map(r=>`<option ${p.reg==r?'selected':''}>${r}</option>`).join('')}</select></div><input type="hidden" id="sex${i}" value="${p.sex||''}"><div class="chips" style="--c:2">${[['M','Erkak'],['F','Ayol']].map(([k,t])=>btn(t,`pick(this,'sex${i}','${k}')`,p.sex==k?'on':'')).join('')}</div>${kidFields(i,p.kid)}`}
 const flying=new Set();
 function syncPax(list){S.synced=S.synced||{};const todo=list.filter(p=>p&&S.synced[p.doc]!='ok'&&!flying.has(p.doc));if(!todo.length)return;todo.forEach(p=>{S.synced[p.doc]='wait';flying.add(p.doc)});save();post({a:'sync',pax:todo})}
 function remember(list){S.synced=S.synced||{};
-const xs=list.map(({last,first,mid,birth,doc,sex,reg})=>({last,first,mid:mid??(S.people.find(o=>o.doc==doc)||{}).mid??'',birth,doc,sex,reg:reg||(S.people.find(o=>o.doc==doc)||{}).reg||''}));
-xs.forEach(x=>{const o=S.people.find(p=>p.doc==x.doc);if(o&&['last','first','mid','birth','sex','reg'].some(k=>(o[k]||'')!=(x[k]||'')))delete S.synced[x.doc]});
+const xs=list.map(({last,first,mid,birth,doc,sex,reg,dtype,cn,nomid,type,pin,kid})=>({dtype,cn,nomid,type,pin,kid,last,first,mid:mid??(S.people.find(o=>o.doc==doc)||{}).mid??'',birth,doc,sex,reg:reg||(S.people.find(o=>o.doc==doc)||{}).reg||''}));
+xs.forEach(x=>{const o=S.people.find(p=>p.doc==x.doc);if(o&&['last','first','mid','birth','sex','reg','dtype','cn'].some(k=>(o[k]||'')!=(x[k]||'')))delete S.synced[x.doc]});
 S.people=[...xs,...S.people.filter(o=>!xs.some(x=>x.doc==o.doc))].slice(0,30);save();syncPax(xs);return xs}
-function addPerson(){const p=readPax(9);if(!p)return warn('Yo‘lovchi ma’lumotlarini kiriting');if(p.err)return warn(p.err);if(!p.reg)return warn('Hujjat berilgan viloyatni tanlang');
+function addPerson(){const p=readPax(9);if(!p)return warn('Yo‘lovchi ma’lumotlarini kiriting');if(p.err)return warn(p.err);if(p.cn==CN[0]&&!p.reg)return warn('Hujjat berilgan viloyatni tanlang');
 remember([p]);draw()}
 const PF=['last','first','mid','bd','bm','by','doc','sex'];
 function readPax(i){const g=k=>v(k+i),pad=x=>x.padStart(2,'0'),raw=PF.map(g);if(!raw.some(x=>x))return null;
-const p={last:g('last').toUpperCase(),first:g('first').toUpperCase(),mid:g('mid').trim().toUpperCase(),birth:`${g('by')}-${pad(g('bm'))}-${pad(g('bd'))}`,doc:g('doc').replace(/\s/g,'').toUpperCase(),sex:g('sex'),reg:g('reg'),type:g('type'),pin:g('type')=='st'?g('pin').replace(/\s/g,''):''};
+const p={last:g('last').toUpperCase(),first:g('first').toUpperCase(),mid:g('mid').trim().toUpperCase(),birth:`${g('by')}-${pad(g('bm'))}-${pad(g('bd'))}`,doc:g('doc').replace(/\s/g,'').toUpperCase(),sex:g('sex'),reg:g('reg'),type:g('type'),pin:g('type')?g('pin').replace(/\s/g,''):'',dtype:g('dtype'),cn:g('cn'),nomid:$i('nomid'+i).checked};const K=readKid(i);if(K.kid)p.kid=K.kid;
 const t=new Date(p.birth+'T00:00:00Z'),okDate=/^\d{4}-\d\d-\d\d$/.test(p.birth)&&!isNaN(t)&&t.toISOString().slice(0,10)==p.birth&&t<=Date.now()&&+g('by')>1900;
-p.err=!p.last||!p.first?'familiya va ismni kiriting':!okDate?'tug‘ilgan sana noto‘g‘ri':!/^(?=.*\d)[A-Z0-9-]{5,15}$/.test(p.doc)?'pasport seriya va raqamini tekshiring':!p.sex?'jinsini tanlang':'';return p}
+p.err=!p.last||!p.first?'familiya va ismni kiriting':!okDate?'tug‘ilgan sana noto‘g‘ri':!/^(?=.*\d)[A-Z0-9-]{5,15}$/.test(p.doc)?'pasport seriya va raqamini tekshiring':!p.sex?'jinsini tanlang':p.dtype==DT[0]&&!/^[A-Z]{2}\d{7}$/.test(p.doc)?'pasport raqami AA1234567 ko‘rinishida bo‘lsin':p.pin&&!/^\d{14}$/.test(p.pin)?'JSHSHIR 14 ta raqam bo‘lishi kerak':K.err||'';return p}
 const $i=id=>document.getElementById(id);
 // ===== Kuzatuvda saqlangan yo‘lovchilar =====
-const CF=[...PF,'reg','pin','type'];
-const snap=i=>Object.fromEntries(CF.map(k=>[k,$i(k+i).value]));
+const CF=[...PF,'reg','pin','type','dtype','cn'];
+const snap=i=>({...Object.fromEntries(CF.map(k=>[k,$i(k+i).value])),nomid:$i('nomid'+i).checked,kid:readKid(i).kid});
 const used=i=>!$i('pax'+i).hidden&&PF.some(k=>$i(k+i).value);
 const docAt=i=>used(i)?$i('doc'+i).value.replace(/\s/g,'').toUpperCase():'';
-function putCard(i,c){CF.forEach(k=>{if(k!='type')$i(k+i).value=c[k]||''});
+function putCard(i,c){CF.forEach(k=>{if(k!='type')$i(k+i).value=c[k]||(k=='dtype'?DT[0]:k=='cn'?CN[0]:'')});$i('nomid'+i).checked=!!c.nomid;setKid(i,c.kid);docSync(i);
 [...$i('sex'+i).nextElementSibling.children].forEach((b,n)=>b.classList.toggle('on',c.sex==['M','F'][n]));choose('type'+i,c.type||'')}
-function cardOf(p){const d=String(p.birth).split('-');return {last:p.last,first:p.first,mid:p.mid||'',bd:d[2],bm:d[1],by:d[0],doc:p.doc,sex:p.sex,reg:p.reg,type:'',pin:''}}
+function cardOf(p){const d=String(p.birth).split('-');return {last:p.last,first:p.first,mid:p.mid||'',bd:d[2],bm:d[1],by:d[0],doc:p.doc,sex:p.sex,reg:p.reg,type:p.type||'',pin:p.pin||'',dtype:p.dtype,cn:p.cn,nomid:p.nomid,kid:p.kid}}
 // Tanlanganlar tartib bilan 1-kartadan boshlab joylashadi
 function layPax(list){[0,1,2,3].forEach(i=>{$i('pax'+i).hidden=i>0&&!list[i];putCard(i,list[i]||{})});seatSync();paxSync();savedDraw()}
 function pickSaved(n){const p=S.people[n];if(!p)return;const list=[0,1,2,3].filter(used).map(snap),at=list.findIndex(c=>c.doc.replace(/\s/g,'').toUpperCase()==p.doc);
@@ -496,7 +508,7 @@ box.hidden=!S.people.length;box.innerHTML='<b>Saqlangan yo‘lovchilar</b><small
 const paxT={};
 function autoSave(i){if(!$i('pax'+i)||!used(i))return;const p=readPax(i);
 // Chala pasport raqami saytga ketib qolmasligi uchun to‘liq shakli talab qilinadi
-if(!p||p.err||!p.reg||!/^[A-Z]{2}\d{7}$/.test(p.doc))return;
+if(!p||p.err||(p.cn==CN[0]&&!p.reg))return;
 const o=S.people.find(x=>x.doc==p.doc);
 if(!o||['last','first','mid','birth','sex','reg'].some(k=>(o[k]||'')!=(p[k]||''))||!(S.synced||{})[p.doc])remember([p]);savedDraw()}
 function paxTouched(e){const c=e.target.closest&&e.target.closest('.card.pax');if(!c)return;const i=+c.id.slice(3);
@@ -510,9 +522,9 @@ function day(b,n){$i('date').value=iso(n);mark(b);$i('other').textContent='Boshq
 function mark(b){document.querySelectorAll('.days button,.cal').forEach(x=>x.classList.toggle('on',x==b))}
 function dated(i){if(!i.value)return;const d=i.value.split('-');$i('other').textContent=+d[2]+' '+MON[d[1]-1]+' '+d[0];mark(i.parentNode)}
 function addPax(){const c=[1,2,3].map(i=>$i('pax'+i)).find(x=>x.hidden);if(c)c.hidden=false;seatSync()}
-function delPax(i){clearTimeout(paxT[i]);$i('pax'+i).hidden=true;$i('reg'+i).value='';setTimeout(savedDraw);PF.forEach(k=>$i(k+i).value='');$i('sex'+i).nextElementSibling.querySelectorAll('button').forEach(x=>x.classList.remove('on'));$i('pin'+i).value='';pick($i('type'+i).nextElementSibling.children[0],'type'+i,'');paxSync();seatSync()}
-function paxSync(){let pen=false;for(let i=0;i<4;i++){const t=v('type'+i);$i('pinbox'+i).hidden=t!='st';$i('pen'+i).hidden=t!='pen';if(t=='pen'&&!$i('pax'+i).hidden)pen=true}
-if(pen&&v('book')=='1')flip($i('bksw'),'book')}
+function delPax(i){clearTimeout(paxT[i]);$i('pax'+i).hidden=true;$i('reg'+i).value='';setTimeout(savedDraw);PF.forEach(k=>$i(k+i).value='');$i('sex'+i).nextElementSibling.querySelectorAll('button').forEach(x=>x.classList.remove('on'));$i('pin'+i).value='';setKid(i);$i('nomid'+i).checked=false;$i('dtype'+i).value=DT[0];$i('cn'+i).value=CN[0];docSync(i);pick($i('type'+i).nextElementSibling.children[0],'type'+i,'');paxSync();seatSync()}
+function paxSync(){let pen=false;for(let i=0;i<4;i++){const t=v('type'+i);$i('pinbox'+i).hidden=!t;$i('pen'+i).hidden=t!='pen';if(t=='pen'&&!$i('pax'+i).hidden)pen=true}
+}
 let timer;
 function sheet(icon,title,body,label,act,pay){closeSheet();const d=document.createElement('div');d.id='sheet';d.setAttribute('role','alertdialog');
 d.innerHTML=`<div class="box ${icon[1]}"><div class="big">${icon[0]}</div><h1>${title}</h1>${body}${label?`<button class="go" id="sok">${label}</button>`:''}<button class="x" onclick="closeSheet()">Yopish</button></div>`;
@@ -607,7 +619,7 @@ ${off.length?`<h2>To‘xtatilgan kuzatuvlar</h2>${off.map(watchCard).join('')}`:
 <div class="card dt"><b>Qachon?</b><div class="days">${Array.from({length:14},(_,i)=>{const x=new Date(Date.now()+i*864e5);return btn(`<small>${i==0?'Bugun':i==1?'Ertaga':WD[x.getDay()]}</small><strong>${x.getDate()}</strong><small>${MON[x.getMonth()]}</small>`,`day(this,${i})`)}).join('')}</div>
 <label class="cal"><span id="other">Boshqa sana</span><input id="date" type="date" min="${iso(0)}" onchange="dated(this)"></label></div>
 ${pickers()}
-<h2>Kim ketadi?</h2><div class="card" id="saved" hidden></div>${[0,1,2,3].map(i=>`<div class="card pax" id="pax${i}" ${i?'hidden':''}><div class="row"><b>${i+1}-yo‘lovchi</b>${i?btn('Olib tashlash',`delPax(${i})`,'x'):''}</div>${paxFields(i)}${chips('type'+i,[['','Oddiy'],['st','Talaba'],['pen','Nafaqaxo‘r']],3)}<div id="pinbox${i}" hidden>${inp('pin'+i,'JSHSHIR (14 ta raqam)','','password')}<small>Talaba chegirmasi shu raqam bilan so‘raladi.</small></div><p class="info" id="pen${i}" hidden>Nafaqaxo‘r chegirmasini ilova o‘zi qo‘llay olmaydi. Avto-bron o‘chirildi: joy tanlangach, chegirmani saytda o‘zingiz tanlang.</p></div>`).join('')}
+<h2>Kim ketadi?</h2><div class="card" id="saved" hidden></div>${[0,1,2,3].map(i=>`<div class="card pax" id="pax${i}" ${i?'hidden':''}><div class="row"><b>${i+1}-yo‘lovchi</b>${i?btn('Olib tashlash',`delPax(${i})`,'x'):''}</div>${paxFields(i)}${chips('type'+i,[['','Oddiy'],['st','Talaba'],['pen','Nafaqaxo‘r']],3)}<div id="pinbox${i}" hidden>${inp('pin'+i,'JSHSHIR (14 ta raqam)','','password')}<small>Chegirma shu raqam bilan so‘raladi.</small></div><p class="info" id="pen${i}" hidden>Nafaqa chegirmasi joy tanlangach saytda shu JSHSHIR bilan so‘raladi.</p></div>`).join('')}
 ${btn('+ Yo‘lovchi qo‘shish','addPax()','add')}
 <div id="seatbox" class="card sel" hidden><b>Yo‘lovchilar joylashuvi</b>${tiles('seating',[['near',tl('Yonma-yon','bir vagonda')],['car',tl('Bir vagonda','tarqoq ham')],['any',tl('Turli vagon','ham bo‘ladi')]],'t3')}<b>Joy yetmasa</b>${tiles('mode',[['all',tl('Faqat birga','hammaga joy chiqsa')],['part',tl('Alohida ham','chiqqanicha bron')]],'')}</div>
 ${freeSeats()<1?`${lockRow('Avto-bron',`Limit tugadi (${plan().n}). Ochish uchun tarif oling`,'book','bksw')}
@@ -615,6 +627,7 @@ ${lockRow('Topilsa o‘zi kirsin','Avto-bron bilan birga ochiladi','auto','autos
 <div class="card row"><div><b>Topilsa o‘zi kirsin</b><small>Poyezd chiqsa, ochib kiradi</small></div><input type="hidden" id="auto" value="1">${sw(1,"flip(this,'auto')")}</div>`}
 <details class="card"><summary>Qo‘shimcha sozlamalar</summary>${inp('max','Eng yuqori narx, so‘m','','number')}</details>
 <div class="card"><b>Tekshirish vaqti</b>${chips('ref',[[10,'10 s'],[15,'15 s'],[20,'20 s'],[30,'30 s']],4,'',1)}<small id="refwarn" style="display:block;font-size:11px;opacity:.55" hidden>Agar tekshirish oralig‘ini 10 soniya etib belgilasangiz, server cheklov qo‘yishi mumkin!</small><small>Bir nechta kuzatuv navbatma-navbat tekshiriladi.</small></div>
+
 ${btn(S.edit?'O‘zgarishlarni saqlash':'Kuzatuvni yoqish','create()','go')+(S.edit?btn('Bekor qilish','openTab(0)','add'):'')}`,
 ()=>{const list=S.tickets.map((t,i)=>[t,i]).filter(([t])=>(t.paid||Date.now()-t.at>72e4)==S.arch);return `<header><small>Safar hamyoni</small><h1>Chiptalarim</h1><div class="chips" style="--c:2">${btn('Faol','S.arch=false;draw()',S.arch?'':'on')}${btn('Arxiv','S.arch=true;draw()',S.arch?'on':'')}</div></header>
 ${list.map(([t,i])=>{const[f='',to='']=String(t.route).split(' → ');const left=Math.ceil((72e4-Date.now()+t.at)/6e4),d=String(t.date||'').split('-'),date=d.length==3?+d[2]+' '+MON[d[1]-1]+' '+d[0]:t.date||'—';
@@ -647,10 +660,24 @@ ${S.botOk?'':btn('Botni ulash',"post({a:'bot',key:S.key,open:1});botWait()",'bm'
 k:()=>`<div class="themes">${themeBtns()}</div>`,
 v:()=>`<div class="card vl">${VID.map((t,i)=>`<button onclick="vOpen(${i})"><i>${i+1}</i><b>${t}</b><em>▶</em></button>`).join('')}</div>`,
 p:()=>`${S.people.length?`<div class="card">${S.people.map((p,i)=>{const st=(S.synced||{})[p.doc];return `<div class="row prow"><div><b>${h(p.last+' '+p.first)}</b><small>${st=='ok'?'Saytga qo‘shilgan ✓':st=='wait'?'Saytga qo‘shilmoqda…':st=='err'?'Saytga qo‘shilmadi. '+h((S.why||{})[p.doc]||''):'Saytga yuborilmagan'}</small></div><div>${st=='ok'?'':btn('Yuborish',`syncPax([S.people[${i}]]);draw()`)}${btn(SI.x,`S.people.splice(${i},1);draw()`,'x')}</div></div>`}).join('')}</div>`:''}
-<div class="card"><b>Yangi yo‘lovchi</b>${paxFields(9)}<input type="hidden" id="type9" value=""><input type="hidden" id="pin9" value="">${btn('Saqlash va saytga qo‘shish','addPerson()','go')}</div>`,
+<div class="card"><b>Yangi yo‘lovchi</b>${paxFields(9)}${chips('type9',[['','Oddiy'],['st','Talaba'],['pen','Nafaqaxo‘r']],3)}<div id="pinbox9">${inp('pin9','JSHSHIR (chegirma uchun, 14 ta raqam)','','password')}</div>${btn('Saqlash va saytga qo‘shish','addPerson()','go')}</div>`,
 s:()=>`<div class="card row"><div><b>Ovoz</b><small>${S.mute?'O‘chirilgan':'Yoqilgan'}</small></div>${sw(!S.mute,'S.mute=!S.mute;draw()')}</div>
 <div class="card row"><div><b>Fonda ishlash</b><small>${bg?'Yoqilgan':'O‘chirilgan'}</small></div>${sw(bg,"post({a:'bg'})")}</div>`};
 return `<div class="subh"><button onclick="sec('')" aria-label="Orqaga">‹</button><h1>${cur[2]}</h1></div><div class="pg">${body[S.sec]()}</div>`}];
+function panel(n){[0,1,2].forEach(k=>{const p=$i('pnl'+k);if(p)p.hidden=k!==n});summ()}
+function summ(){if(!$i('sum0'))return;const on=sel=>{const b=document.querySelector(sel);return b?b.textContent.trim():''};
+const names=[0,1,2,3].filter(i=>!$i('pax'+i).hidden&&v('first'+i)).map(i=>v('first'+i)+(!$i('kid'+i).hidden?' + bola':''));
+$i('sum0').textContent=(v('train')?v('train')+', ':'')+({'':'Barcha poyezdlar','afrosiyob|afrosiyab':'Afrosiyob',sharq:'Sharq',nasaf:'Nasaf'}[v('kind')]||'');
+$i('sum1').textContent=names.join(', ')||'Kim ketishini kiriting';
+$i('sum2').textContent=(v('book')=='1'?'Avto-bron yoqilgan':'Faqat xabar beradi')+', har '+v('ref')+' soniyada'}
+['click','input','change'].forEach(t=>document.addEventListener(t,()=>setTimeout(summ)));
+new MutationObserver(()=>{const e=$i('sum0');if(e&&!e.textContent)summ()}).observe(document.body,{childList:true,subtree:true});
+function choices(sel,title){const d=document.createElement('div');d.className='pk';d.innerHTML=`<div><div class="ph2"><b>${title}</b><button>Yopish</button></div>${sel.options.length>8?'<input placeholder="Qidirish">':''}<div class="opts"></div></div>`;
+const box=d.querySelector('.opts'),norm=t=>t.toLowerCase().replace(/[‘’ʻʼ'`]/g,'');
+[...sel.options].forEach(o=>{const b=document.createElement('button');b.textContent=o.text;if(o.value==sel.value)b.className='on';b.onclick=()=>{sel.value=o.value;sel.dispatchEvent(new Event('change',{bubbles:true}));d.remove()};box.appendChild(b)});
+const q=d.querySelector('input');if(q)q.oninput=()=>[...box.children].forEach(b=>b.hidden=!norm(b.textContent).includes(norm(q.value)));
+d.onclick=e=>{if(e.target==d||e.target.closest('.ph2 button'))d.remove()};document.body.appendChild(d)}
+document.addEventListener('click',e=>{const l=e.target.closest('label,#regbox0,#regbox1,#regbox2,#regbox3,#regbox9'),x=l&&l.querySelector('select.fsel');if(x){e.preventDefault();choices(x,(l.tagName=='LABEL'?l.firstChild.textContent:'Hujjat berilgan viloyat').trim())}});
 const sec=k=>{S.sec=k;S.open='';S.anim=true;draw();S.anim=false;scrollTo(0,0)};
 
 function kind_(b,t){const i=$i('eu');i.type=t;i.value='';i.placeholder=t=='tel'?'+998 90 123 45 67':'ism@pochta.uz';[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x==b))}
@@ -717,26 +744,26 @@ const pins=String(w.pins||'').split(','),types=String(w.types||'').split(',');
 [0,1,2,3].forEach(j=>{const p=(w.pax||[])[j],d=p?String(p.birth).split('-'):[];$i('pax'+j).hidden=j>0&&!p;
 [['last',p&&p.last],['first',p&&p.first],['mid',p&&p.mid],['bd',d[2]],['bm',d[1]],['by',d[0]],['doc',p&&p.doc],['pin',pins[j]]].forEach(([f,x])=>$i(f+j).value=x||'');
 $i('reg'+j).value=(p&&p.reg)||'';$i('sex'+j).value=(p&&p.sex)||'';[...$i('sex'+j).nextElementSibling.children].forEach((b,n)=>b.classList.toggle('on',!!p&&p.sex==['M','F'][n]));
-choose('type'+j,types[j]||(pins[j]?'st':''))});
+$i('dtype'+j).value=(p&&p.dtype)||DT[0];$i('cn'+j).value=(p&&p.cn)||CN[0];$i('nomid'+j).checked=!!(p&&p.nomid);setKid(j,p&&p.kid);docSync(j);choose('type'+j,types[j]||(pins[j]?'st':''))});
 seatSync();
 if(freeSeats()>0){[['book','bksw'],['auto','autosw']].forEach(([id,bid])=>{const el=$i(id),b=el.nextElementSibling,on=w[id]!='0';if((el.value=='1')!=on)flip(b,id)})}
 paxSync();savedDraw()}
 function create(){
 const p=[0,1,2,3].filter(i=>!$i('pax'+i).hidden).map(i=>({...readPax(i),no:i+1})).filter(x=>x.last!==undefined);
+if(!p.length||p.some(x=>x.err))panel(1);
 if(!p.length)return warn('Kamida bitta yo‘lovchi ma’lumotini kiriting');
 const e=p.find(x=>x.err);if(e)return warn(e.no+'-yo‘lovchi: '+e.err);
-const nr=p.find(x=>!x.reg);if(nr)return warn(nr.no+'-yo‘lovchi: hujjat berilgan viloyatni tanlang');
+const nr=p.find(x=>x.cn==CN[0]&&!x.reg);if(nr)return warn(nr.no+'-yo‘lovchi: hujjat berilgan viloyatni tanlang');
 // To‘g‘ri kiritilgan yo‘lovchi darhol profilga va saytdagi hamrohlarga qo‘shiladi
 const xs=remember(p);
 if(!v('from')||!v('to')||!v('date'))return warn('Yo‘nalish va sanani kiriting');
 const old_=editing(),slot=old_&&old_.active?old_.slot:free();if(slot===undefined)return warn(FULL);
 const w={slot,id:Date.now(),active:true,since:Date.now()};['from','to','date','train','kind','cls','berth','max','book','ref','auto','seating','mode'].forEach(k=>w[k]=v(k));
-if(p.some(x=>x.type=='st'&&!x.pin))return warn('Talaba uchun JSHSHIR kiriting');
-if(p.some(x=>x.type=='pen'))w.book='0';
+if(p.some(x=>x.type&&!x.pin))return warn('Chegirma uchun JSHSHIR kiriting');
 if(p.some(x=>x.pin&&!/^\d{14}$/.test(x.pin)))return warn('JSHSHIR 14 ta raqam bo‘lishi kerak');
 w.pax=xs;w.types=p.map(x=>x.type).join(',');
 if(+w.book&&p.length>freeSeats())return upsell(p.length,freeSeats());
-if(old_&&freeSeats()<1&&!p.some(x=>x.type=='pen'))w.book=old_.book;
+if(old_&&freeSeats()<1)w.book=old_.book;
 w.names=p.map(x=>x.last+' '+x.first).join(', ');w.pins=p.map(x=>x.pin).join(',');w.n=p.length;
 if(w.n<2){w.seating='near';w.mode='all'}w.near=w.seating=='near'?'1':'0';w.split=w.seating=='any';if(!['','kupe','plaskart'].includes(w.cls))w.berth='';
 const old=S.watches.find(x=>x.url&&x.from==w.from&&x.to==w.to&&x.date==w.date);if(old)w.url=old.url;
@@ -785,6 +812,8 @@ function panelSoon(){if(panelT)return;panelT=setTimeout(()=>{panelT=0;panelSync(
 let panelTried='';
 function panelGrant(code){if(!code||code===panelTried||S.codes.includes(code))return;panelTried=code;activate(code).then(save)}
 function onNative(e){
+if(e.type=='price'){const t=S.tickets.find(x=>!x.paid&&(x.slot||0)==(e.slot||0));if(t){t.price=String(e.price).replace(/\B(?=(\d{3})+(?!\d))/g,' ');save();if(S.tab!=1)draw()}return}
+
 if(e.type=='panel'){panelGrant(e.grant);return}
 if(e.type=='resume'){panelSync(true);if(!S.botOk)post({a:'bot',key:S.key});return}
 if(e.type=='update'){warn(e.msg);return}
@@ -893,7 +922,24 @@ html body #ac footer button.snd{background:var(--g)!important;color:#141b3c!impo
 html body #ac footer{background:linear-gradient(135deg,#ffffff8c,#ffffff40)!important;-webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);border:1px solid #ffffffd0;box-shadow:0 10px 26px #0b255c55,inset 0 1px 0 #fff}
 html body #ac footer input#at{background:#ffffffe6!important;border-radius:99px;padding:0 16px;color:#141b3c!important}
 html body #ac footer button{background:#ffffffb3!important;color:#0a34a8!important}
-html body #ac footer button.snd{background:linear-gradient(140deg,var(--a),var(--b))!important;color:#fff!important;box-shadow:0 4px 12px #0a34a870,inset 0 1px 1px #ffffff80}</style>
+html body #ac footer button.snd{background:linear-gradient(140deg,var(--a),var(--b))!important;color:#fff!important;box-shadow:0 4px 12px #0a34a870,inset 0 1px 1px #ffffff80}.rows{background:var(--card,#fff);color:#14193a;border-radius:22px;margin:12px 0;overflow:hidden}
+html body[class] .rows button{display:flex;align-items:center;gap:10px;width:100%;margin:0;padding:16px;background:#fff;color:#14193a;border:0;border-bottom:1px solid #E4E8F2;border-radius:0;box-shadow:none;text-align:left}
+.rows span{flex:1;min-width:0}.rows b,.rows small{display:block}.rows small{opacity:.65;margin-top:3px}.rows em{font-style:normal;font-size:24px;color:#2450A8}
+.pnl{position:fixed;inset:0;z-index:30;overflow-y:auto;padding:0 14px 40px;background:#EEF2FC;color:#14193a}
+.ph2{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:14px 0;background:inherit;font-size:18px}
+html body[class] .ph2 button{width:auto;margin:0;padding:9px 18px;border:0;border-radius:99px;background:#2450A8;color:#fff}
+.pnl[hidden],.opts button[hidden]{display:none!important}
+.pk{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;background:#0a163a99}
+.pk>div{width:100%;max-height:82%;display:flex;flex-direction:column;background:#fff;color:#14193a;border-radius:26px 26px 0 0;padding:0 16px 16px}
+.pk input{min-height:46px;border-radius:14px;border:1px solid #CDD5EA;padding:0 14px;font:inherit;margin-bottom:8px}
+.opts{overflow-y:auto}html body[class] .opts button{display:block;width:100%;margin:0 0 6px;padding:14px;text-align:left;border:0;border-radius:14px;background:#F1F4FC;color:#14193a;box-shadow:none}
+html body[class] .opts button.on{background:#2450A8;color:#fff}
+.fsel{display:block;width:100%;min-height:50px;margin:6px 0;padding:0 40px 0 14px;border:0;border-radius:14px;font:inherit;font-weight:700;color:#14193a;appearance:none;-webkit-appearance:none;pointer-events:none;background:#E5EDFF url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%232450A8' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center}
+html body[class] .ck{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:8px 0}
+html body[class] .ck input{-webkit-appearance:none;appearance:none;flex:none;width:48px;height:28px;min-height:0;margin:0;padding:0;border:0;border-radius:99px;background:radial-gradient(circle at 14px 14px,#fff 11px,transparent 12px) #B9C3DC}
+html body[class] .ck input:checked{background:radial-gradient(circle at 34px 14px,#fff 11px,transparent 12px) #2450A8}
+.kid{border:2px dashed #7C9BD8;border-radius:16px;padding:12px;margin:10px 0 0;min-width:0}html body[class] .kidbtn{width:100%;margin-top:10px}
+</style>
 <script>
 (()=>{
 const sky=document.createElement('canvas');sky.id='sky';ac.prepend(sky);

@@ -483,7 +483,7 @@ var card = all('input').filter(function(e){ return /karta raqam|номер ка�
 if (card && !d.sent && !window.__urxPaid) {
   var m = text.match(/([0-9][0-9 \\u00a0]*)[.,][0-9]{2}\\s*so/i);
   if (!m) return;
-  if (Number(m[1].replace(/[^0-9]/g, '')) !== d.price) return post('price');
+  var sum = Number(m[1].replace(/[^0-9]/g, '')); if (sum !== d.price) return post('price:' + sum);
   if (card.value.replace(/[^0-9]/g, '') !== d.card) { set(card, d.card); return }
   var exp = all('input').filter(function(e){ return e !== card && /^(text|tel|number|password)$/.test(e.type) });
   if (exp.length === 2) { if (exp[0].value !== d.mm) { set(exp[0], d.mm); return } if (exp[1].value !== d.yy) { set(exp[1], d.yy); return } }
@@ -651,7 +651,7 @@ export default function App() {
   const payStep = step => {
     const d = payData.current;
     if (!d) return;
-    if (step === 'price') { paySite(); Alert.alert('Narx mos kelmadi', 'To‘lov bosilmadi. Summani sahifada tekshiring.'); }
+    if (step.startsWith('price:')) { const real = +step.slice(6), slot = payData.current?.slot; prices.current[slot] = real; toUi({ type: 'price', slot, price: real }); paySite(); Alert.alert('Aniq summa: ' + real.toLocaleString('ru-RU') + ' so‘m', 'Bank sahifasidagi summa boshqacha ekan. To‘lov bosilmadi. Summani tekshirib, o‘zingiz davom eting yoki qayta urinib ko‘ring.'); }
     if (step === 'sent') { d.sent = true; d.at = Date.now(); delete d.card; delete d.mm; delete d.yy; stage('check'); }
     if (/^otp\d?$/.test(step) && d.wait !== 'otp') { d.wait = 'otp'; delete d.otp; setOtpLen(+step.slice(3) || 6); stage('otp'); }
     if (step === 'otpsent') { delete d.otp; d.wait = ''; d.at = Date.now(); stage('check'); }
