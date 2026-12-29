@@ -7,7 +7,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import * as IntentLauncher from 'expo-intent-launcher';
 import BackgroundService from 'react-native-background-actions';
 import * as Notifications from 'expo-notifications';
-import { findSeats, newSeats, seatText } from './seats';
+import { findSeats, newSeats, seatText, explain } from './seats';
 import * as FS from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
@@ -162,6 +162,12 @@ var verdict = function(path, status, body){
   var dirs = body && body.data && body.data.directions;
   var list = dirs && dirs.forward && dirs.forward.trains;
   var named = /trains/.test(path);
+  // Server javobi content.js uchun saqlanadi: bron ham shu ma’lumotga tayanadi
+  try {
+    var tr = body && body.data && body.data.train;
+    if (status === 200 && Array.isArray(list)) sessionStorage.setItem('urx_list', JSON.stringify({ t: Date.now(), list: list }));
+    if (status === 200 && tr && Array.isArray(tr.carGroup)) sessionStorage.setItem('urx_det', JSON.stringify({ t: Date.now(), groups: tr.carGroup.map(function(g){ return { type: g.typeShow || g.type, tariff: g.tariff, cars: (g.cars || []).map(function(c){ return { n: parseInt(c.number, 10), places: (c.places || []).map(Number) } }) } }) }));
+  } catch (e) {}
   if (status >= 200 && status < 300 && !(body && body.error) && Array.isArray(list)) {
     sessionStorage.setItem('urx_apiOk', Date.now());
     // Ro‘yxat kelishi bilan ilovaga yuboriladi: joy xabari sahifa chizilishini kutmaydi
@@ -192,14 +198,21 @@ var risk = function(x){
   var t = ''; try { t = x.responseText || '' } catch (e) {}
   if (t.indexOf('RISK_FLOW') >= 0 && ++risky === 3) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin', why: 'risk' }));
 };
+var urxName = function(o){
+  if (!o || typeof o !== 'object') return;
+  var d = o.data && typeof o.data === 'object' ? o.data : o;
+  var n = d.fullName || d.full_name || [d.lastName || d.lastname || d.last_name || d.family_name, d.firstName || d.firstname || d.first_name || d.given_name].filter(Boolean).join(' ') || d.name;
+  if (typeof n === 'string' && n.trim() && n.indexOf('@') < 0 && !/[0-9]{5}/.test(n)) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'siteuser', name: n.trim().slice(0, 60) }));
+};
+var urxToken = function(t){ try { var p = t.split('.')[1].split('-').join('+').split('_').join('/'); urxName(JSON.parse(decodeURIComponent(escape(atob(p))))) } catch (e) {} };
 var XP = XMLHttpRequest.prototype, xopen = XP.open, xsend = XP.send, xhead = XP.setRequestHeader;
 XP.setRequestHeader = function(k, v){
   var x = this;
   if (String(k).toLowerCase() === 'authorization' && /^bearer .{10,}/i.test(v)) x.addEventListener('loadend', function(){
-    if (x.status >= 200 && x.status < 300) { sessionStorage.setItem('urx_bearer', Date.now()); sessionStorage.removeItem('urx_401') } else if (x.status === 401) { sessionStorage.removeItem('urx_bearer'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'dead', t: String(v).slice(7) })) } });
+    if (x.status >= 200 && x.status < 300) { sessionStorage.setItem('urx_bearer', Date.now()); sessionStorage.removeItem('urx_401'); urxToken(String(v).slice(7)) } else if (x.status === 401) { sessionStorage.removeItem('urx_bearer'); window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'dead', t: String(v).slice(7) })) } });
   return xhead.apply(this, arguments) };
 XP.open = function(m, u){ this.__m = m; this.__u = String(u); return xopen.apply(this, arguments) };
-XP.send = function(){ var x = this, r = track(x.__m, x.__u), aborted = false; x.addEventListener('abort', function(){ aborted = true }); x.addEventListener('loadend', function(){ finish(r, x.status); if (!aborted) verdict(r.path, x.status, jsonOf(x)); risk(x) }); return xsend.apply(this, arguments) };
+XP.send = function(){ var x = this, r = track(x.__m, x.__u), aborted = false; x.addEventListener('abort', function(){ aborted = true }); x.addEventListener('loadend', function(){ finish(r, x.status); if (x.status === 200 && /(profile|userinfo|user-info|users?[/]me|account[/](me|info))/i.test(r.path || '')) urxName(jsonOf(x)); if (!aborted) verdict(r.path, x.status, jsonOf(x)); risk(x) }); return xsend.apply(this, arguments) };
 var ofetch = window.fetch;
 window.fetch = function(a, o){
   var r = track((o && o.method) || (a && a.method), (a && a.url) || String(a));
@@ -708,6 +721,19 @@ export default function App() {
   const busy = useRef(false);
   const [skin, setSkin] = useState({ night: false, bg: '#F1F6FF', accent: '#0A34A8', accent2: '#1668E8', card: '#FFFFFF' });
   const [lookup, setLookup] = useState(false);
+  const [route, setRoute] = useState(null);
+  const routeQ = useRef(null);
+  const routeDone = (ok, list) => {
+    const q = routeQ.current;
+    if (!q) return;
+    routeQ.current = null; setRoute(null);
+    toUi({ type: 'routetrains', q, ok, list: (list || []).map(t => ({ number: t.number, brand: t.brand, type: t.type, dep: t.departureDate, arr: t.arrivalDate, way: t.timeOnWay, cars: (t.cars || []).map(c => c.type) })) });
+  };
+  useEffect(() => {
+    if (!route) return;
+    const t = setTimeout(() => routeDone(false), 45000);
+    return () => clearTimeout(t);
+  }, [route]);
   const finder = useRef(null);
   const query = useRef('');
   const runFind = () => query.current && finder.current?.injectJavaScript(findScript(query.current));
@@ -747,18 +773,35 @@ export default function App() {
 
   const toggleBg = async () => {
     try {
-      if (BackgroundService.isRunning()) { await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
+      if (BackgroundService.isRunning()) { await SecureStore.setItemAsync('bg', '0'); await BackgroundService.stop(); toUi({ type: 'bg', on: false }); return; }
       await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
+      await startBg();
+      await SecureStore.setItemAsync('bg', '1');
+      await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' });
+    } catch (e) { Alert.alert('Fon rejimi', String(e.message || e)); }
+  };
+  const startBg = async () => {
       const options = {
-        taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: '❄️ Kuzatuv ishlayapti. Ilovani yopib tashlamang', color: '#1668E8',
+        taskName: 'bilet', taskTitle: '🎄 ChiptaBron joy qidirmoqda 🚆', taskDesc: 'Ilovani yopib tashlamang', color: '#1668E8',
         taskIcon: { name: 'spin_icon', type: 'drawable' },
       };
       // spin_icon APK yig‘ishda yaratiladi; topilmasa oddiy ikonka bilan ishga tushadi
       await BackgroundService.start(task, options).catch(() => BackgroundService.start(task, { ...options, taskIcon: { name: 'notification_icon', type: 'drawable' } }));
       toUi({ type: 'bg', on: true });
-      await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:uz.bilet.kuzatuv' });
-    } catch (e) { Alert.alert('Fon rejimi', String(e.message || e)); }
+      bgStatus();
   };
+  // Bir marta yoqilgan fon rejimi ilova qayta ochilganda va unga qaytilganda o‘zi tiklanadi
+  const ensureBg = async () => {
+    try {
+      if ((await SecureStore.getItemAsync('bg')) !== '1') return;
+      if (!BackgroundService.isRunning()) await startBg();
+      else toUi({ type: 'bg', on: true });
+    } catch (e) { console.log('bg', e); }
+  };
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') ensureBg(); });
+    return () => sub.remove();
+  }, []);
 
   const parse = e => { try { return JSON.parse(e.nativeEvent.data); } catch { return {}; } };
 
@@ -775,8 +818,8 @@ export default function App() {
   const cfgs = useRef([]);
   const fails = useRef([]);
   // Saytda xato chiqsa ekran surati admin botga yuboriladi
-  const sendShot = async (slot, text) => {
-    const id = slot + text;
+  const sendShot = async (slot, text, log, key) => {
+    const id = slot + (key || text);
     if (!who.current.key || Date.now() - (shotAt.current[id] || 0) < 300000) return;
     if (payData.current?.slot === slot || /\/pay/i.test(urls.current[slot] || '')) return;
     shotAt.current[id] = Date.now();
@@ -789,7 +832,7 @@ export default function App() {
     webs.current[slot]?.injectJavaScript(UNMASK);
     const c = cfgs.current[slot]?.cfg || {};
     fetch(SERVER + '/shot', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...who.current, text, img, route: c.route, date: c.date, cls: c.cls, n: c.n, build: VER.build }) }).catch(() => {});
+      body: JSON.stringify({ ...who.current, text, img, log, slot: slot + 1, train: c.train, auto: !!(c.book && c.auto), route: c.route, date: c.date, cls: c.cls, n: c.n, build: VER.build }) }).catch(() => {});
   };
   const applyCfg = m => {
     webs.current[m.slot]?.injectJavaScript(`(function(){
@@ -913,6 +956,7 @@ export default function App() {
   };
   // Sessiya tugadi: saqlangan login va parol bilan bir marta avtomatik qayta kiriladi
   const autoAt = useRef(0);
+  const autoPending = useRef(0);
   const expire = why => {
     if (gone.current || Date.now() < signing.current) return;
     // Ketma-ket qayta-qayta urinmaslik uchun: daqiqada ko‘pi bilan bir marta
@@ -920,7 +964,7 @@ export default function App() {
       autoAt.current = Date.now();
       halt(CLEAR);
       SecureStore.getItemAsync('eticket').then(raw => {
-        if (raw) setTimeout(() => login(), 2500);
+        if (raw) { autoPending.current = Date.now(); setTimeout(() => login(), 2500); }
         else { const t = 'Akkaunt sessiyasi tugadi. Profilda qayta kiring, kuzatuv o‘zi davom etadi'; notify(t); toUi({ type: 'err', text: t }); }
       }).catch(() => {});
       return;
@@ -1030,7 +1074,7 @@ export default function App() {
     if (m.a === 'paycard') openPay(m.slot || 0);
     if (m.a === 'stoppay') stopRemind();
     if (m.a === 'payremind') { muted = !!m.mute; payRemind(m); }
-    if (m.a === 'cred' || m.a === 'forget') { SecureStore.deleteItemAsync('tguser'); }
+    if (m.a === 'cred' || m.a === 'forget') { autoPending.current = 0; SecureStore.deleteItemAsync('tguser'); }
     if (m.a === 'cred') saveCred(m);
     if (m.a === 'forget') { SecureStore.deleteItemAsync('eticket'); signOut(); }
     if (m.a === 'relogin') login();
@@ -1044,7 +1088,7 @@ export default function App() {
       const send = () => api('/sync', m.data).then(r => r.grant && toUi({ type: 'panel', grant: r.grant }));
       send().catch(() => setTimeout(() => send().catch(() => {}), 3000));
     }
-    if (m.a === 'why') api('/remind', { key: m.key, text: m.text }).catch(() => {});
+    if (m.a === 'routetrains') { routeQ.current = m.q; setRoute({ q: m.q, id: Date.now() }); }
     if (m.a === 'clearchecks') { checks.current = 0; bgStatus(); }
     if (m.a === 'redeem') api('/redeem', { code: m.code, dev: m.dev }).then(r => toUi({ type: 'redeem', code: r.code, error: r.error })).catch(() => toUi({ type: 'redeem' }));
     if (m.a === 'link') Linking.openURL(m.url).catch(() => {});
@@ -1059,7 +1103,7 @@ export default function App() {
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
     if (m.a === 'sync') { queue.current = [...queue.current.filter(o => !m.pax.some(x => x.doc === o.doc)), ...m.pax]; if (!busy.current) startSync(); }
     if (m.a === 'theme') setSkin(m);
-    if (m.a === 'ver') toUi({ type: 'ver', build: VER.build });
+    if (m.a === 'ver') { toUi({ type: 'ver', build: VER.build }); ensureBg(); }
     if (m.a === 'update') findUpdate().then(b => b ? setUpdate(b) : toUi({ type: 'update', msg: 'Sizda oxirgi versiya: 1.0.' + VER.build }))
       .catch(e => toUi({ type: 'update', msg: 'Tekshirib bo‘lmadi: ' + e.message }));
     if (m.a === 'stations') { query.current = m.q; setLookup(true); runFind(); }
@@ -1248,10 +1292,11 @@ export default function App() {
   // Fondagi bildirishnomada jonli holat: kuzatuv faol bo‘lsa ikonka aylanadi
   const bgStatus = () => {
     if (!BackgroundService.isRunning()) return;
-    const n = active.current.filter(Boolean).length, t = new Date().toTimeString().slice(0, 5);
+    const n = active.current.filter(Boolean).length;
+    const routes = [...new Set([0, 1, 2, 3, 4].filter(i => active.current[i]).map(i => cfgs.current[i]?.cfg?.route).filter(Boolean))].join(' · ');
     const update = name => BackgroundService.updateNotification({
-      taskTitle: n ? `${n} ta kuzatuv faol` : '⏸ Faol kuzatuv yo‘q',
-      taskDesc: `🔍 ${checks.current} marta tekshirildi · ${t}`,
+      taskTitle: n ? `${n} ta faol kuzatuv` : '⏸ Faol kuzatuv yo‘q',
+      taskDesc: routes || 'Kuzatuv yoqilmagan',
       taskIcon: { name, type: 'drawable' },
       progressBar: undefined,
     });
@@ -1259,16 +1304,28 @@ export default function App() {
   };
 
   const seen = useRef([]);
+  const quiet = useRef([]);
   const onSite = slot => e => {
     const m = { ...parse(e), slot };
     if (m.type === 'trains') {
       const cfg = cfgs.current[slot]?.cfg;
       if (!active.current[slot] || !cfg) return;
-      const { fresh, next } = newSeats(findSeats(m.list, cfg), seen.current[slot] || {});
+      const found = findSeats(m.list, cfg);
+      const { fresh, next } = newSeats(found, seen.current[slot] || {});
       seen.current[slot] = next;
       if (fresh.length) {
         notify(seatText(fresh, cfg.route));
         if (!muted) Vibration.vibrate(VIBRATE);
+        if (!(cfg.book && cfg.auto)) sendShot(slot, 'Xabar berildi, bron qilinmadi: ' + (!cfg.book ? 'avto-bron o‘chiq (limit yoki sozlama)' : '“Topilsa o‘zi kirsin” o‘chiq'), [seatText(fresh)], 'noauto');
+      } else {
+        const why = found.length ? 'Joy bor, lekin soni oshmagan: xabar avval berilgan' : explain(m.list, cfg);
+        // Sabab o‘zgarsa darhol, o‘zgarmasa 30 daqiqada bir marta yuboriladi
+        const sig = why.replace(/\d+ ta joy/g, 'joy');
+        const last = quiet.current[slot];
+        if (!last || last.sig !== sig || Date.now() - last.at > 1800000) {
+          quiet.current[slot] = { sig, at: Date.now() };
+          sendShot(slot, 'Xabar berilmadi', [why.slice(0, 1500)], 'quiet' + Date.now());
+        }
       }
       return;
     }
@@ -1316,6 +1373,7 @@ export default function App() {
       const c = cfgs.current[slot];
       if (c?.free && c.cfg.book) api('/free', freeBody(c, true)).catch(() => setTimeout(() => api('/free', freeBody(c, true)).catch(() => {}), 5000));
       const info = c?.cfg || {};
+      sendShot(slot, `Bron qilindi${m.secs ? ' (' + m.secs + ' s)' : ''}`, m.log, 'booked' + Date.now());
       notify(`Joy band qilindi!${info.route ? ` ${info.route}: ${m.n || info.n} ta joy (${info.n} yo‘lovchi).` : ''}${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} To‘lov oynasi ochildi`);
       if (!muted) Vibration.vibrate(VIBRATE);
     }
@@ -1324,9 +1382,14 @@ export default function App() {
     if (m.type === 'loginstart') clearInterval(loginTimer.current);
     if (m.type === 'tgbot' && /^\w{3,32}$/.test(m.name)) tgBot.current = m.name;
     if (m.type === 'tguser') saveTg(m.user);
+    if (m.type === 'siteuser') toUi(m);
     if (m.type === 'auth') {
       if (manualRef.current) return;
       toUi(m);
+      if (autoPending.current) {
+        if (m.result === 'ok' && Date.now() - autoPending.current < 180000) toUi({ type: 'autologin', at: Date.now() });
+        autoPending.current = 0;
+      }
       // Muvaffaqiyatsiz bo‘lsa qayta urinilmaydi: foydalanuvchi "Qo‘lda kirish"ni ochadi
       if (m.result !== 'ok') {
         clearInterval(loginTimer.current); gone.current = true; signing.current = 0;
@@ -1344,11 +1407,11 @@ export default function App() {
       else {
         fails.current[slot] = (fails.current[slot] || 0) + 1;
         if (fails.current[slot] < 4) setTimeout(() => active.current[slot] && applyCfg(cfgs.current[slot]), 3000);
-        else notify('Qidiruv bajarilmadi. Internet va akkauntni tekshiring');
+        else { notify('Qidiruv bajarilmadi. Internet va akkauntni tekshiring'); sendShot(slot, 'Xabar berilmadi: saytda qidiruv 4 marta bajarilmadi (stansiya, sana tanlash yoki “Izlash” bosqichi)'); }
       }
     }
     if (m.type === 'check' && m.phase !== 'start') { checks.current++; bgStatus(); }
-    if (m.type === 'why') { toUi(m); sendShot(slot, m.text); }
+    if (m.type === 'why') { toUi(m); sendShot(slot, m.text, m.log); }
     if (m.type === 'shot') sendShot(slot, m.text);
     if (m.type === 'needlogin' && Date.now() - (relogAt.current[slot] || 0) > 60000) { relogAt.current[slot] = Date.now(); toUi({ type: 'relog' }); }
     if (m.type === 'pdf') savePdf(m.data);
@@ -1373,6 +1436,11 @@ export default function App() {
             <WebView ref={finder} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
               injectedJavaScript={COOKIE + "var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1100';true;"} onLoadEnd={runFind}
               onMessage={e => { const m = parse(e); if (m.type === 'stations') toUi(m); }} />
+          </View>}
+          {route && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 }}>
+            <WebView key={route.id} source={{ uri: SITE }} userAgent={UA} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled scalesPageToFit setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100}
+              injectedJavaScript={`if (location.hostname === 'eticket.uzrailpass.uz' && !sessionStorage.getItem('urx_route')) { sessionStorage.setItem('urx_route', '1'); sessionStorage.setItem('urx_search', ${JSON.stringify(JSON.stringify(route.q))}); }\n` + INJECT}
+              onMessage={e => { const m = parse(e); if (m.type === 'trains') routeDone(true, m.list); if (m.type === 'search' && !m.ok) routeDone(false); }} />
           </View>}
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2, display: site ? 'none' : 'flex' }}>
             <WebView ref={app} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} overScrollMode="never" bounces={false} setBuiltInZoomControls={false} setDisplayZoomControls={false} textZoom={100} source={{ html: ui, baseUrl: 'https://app.local/' }} onMessage={onUi} domStorageEnabled />

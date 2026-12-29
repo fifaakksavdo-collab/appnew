@@ -1,5 +1,6 @@
 // Sayt qaytargan poyezdlar ro‘yxatidan kuzatuvga mos bo‘sh joylarni topadi (sahifa chizilishini kutmaydi)
-const CAR = { plaskart: /pla(s|ts|tz|c)kart/i, kupe: /kupe/i, sv: /^sv$|lyuks/i, 'o.rindiq': /rindiq/i };
+const CAR = { plaskart: /pla(s|ts|tz|c)kart|плацкарт/i, kupe: /kupe|купе/i, sv: /^(sv|св)$|lyuks|люкс/i, 'o.rindiq': /rindiq|сидяч/i, yumshoq: /yumshoq|мягк/i, umumiy: /umumiy|общи/i };
+const wanted = cfg => String(cfg.train || '').toUpperCase().split(',').map(x => x.trim()).filter(Boolean);
 const SEATED = ['ekonom', 'biznes', 'vip'];
 const price = t => +t.tariff || 0;
 
@@ -19,24 +20,28 @@ function carSeats(car, cfg, levels) {
   // Plaskart/kupe/SV: tarifdagi freeSeats 0 keladi, haqiqiy son vagonning o‘zida
   if (cfg.max && tariffs.length && Math.min(...tariffs.map(price)) > cfg.max) return 0;
   const d = car.seatDetail || {};
-  if (cfg.berth === 'low') return (+d.down || 0) + (+d.lateralDn || 0);
-  if (cfg.berth === 'up') return (+d.up || 0) + (+d.lateralUp || 0);
+  // Bakavoysiz: plaskartda yon joylar (37–54) sanalmaydi
+  const main = cfg.zone === 'main' && CAR.plaskart.test(car.type);
+  const side = k => main ? 0 : +d[k] || 0;
+  if (cfg.berth === 'low') return (+d.down || 0) + side('lateralDn');
+  if (cfg.berth === 'up') return (+d.up || 0) + side('lateralUp');
+  if (main) return (+d.down || 0) + (+d.up || 0);
   return +car.freeSeats || 0;
 }
 
 export function findSeats(trains, cfg) {
-  const want = String(cfg.train || '').trim().toUpperCase();
+  const want = wanted(cfg);
   const date = cfg.date ? String(cfg.date).split('-').reverse().join('.') : '';
   const need = cfg.part ? 1 : +cfg.n || 1;
   const found = [];
   for (const t of trains || []) {
     if (date && !String(t.departureDate).startsWith(date)) continue;
-    if (want && !String(t.number).toUpperCase().includes(want)) continue;
+    if (want.length && !want.some(x => String(t.number).toUpperCase().includes(x))) continue;
     if (cfg.kind && !new RegExp(cfg.kind, 'i').test(`${t.type} ${t.brand}`)) continue;
     const cars = t.cars || [];
     const levels = [...new Set(cars.filter(c => CAR['o.rindiq'].test(c.type)).flatMap(c => (c.tariffs || []).map(price)))].sort((a, b) => a - b);
-    const re = CAR[SEATED.includes(cfg.cls) ? 'o.rindiq' : cfg.cls];
-    const list = cars.filter(c => !re || re.test(c.type))
+    const res = String(cfg.cls || '').split(',').map(k => CAR[SEATED.includes(k) ? 'o.rindiq' : k]).filter(Boolean);
+    const list = cars.filter(c => !res.length || res.some(re => re.test(c.type)))
       .map(c => ({ type: c.type, free: carSeats(c, cfg, levels) }))
       .filter(c => c.free > 0);
     const total = list.reduce((s, c) => s + c.free, 0);
@@ -58,3 +63,23 @@ export function newSeats(found, seen) {
 export const seatText = (list, route) => `Joy topildi!${route ? ` ${route}.` : ''} ` +
   list.slice(0, 3).map(t => `${t.number} (${t.time}): ${t.cars.map(c => `${c.type} ${c.free}`).join(', ')}`).join('; ') +
   (list.length > 3 ? ` va yana ${list.length - 3} ta poyezd` : '');
+
+// Nega xabar berilmaganini aniq yozadi (admin hisobotiga)
+export function explain(trains, cfg) {
+  if (!trains?.length) return 'Sayt bu sanada poyezd qaytarmadi';
+  const want = wanted(cfg), date = cfg.date ? String(cfg.date).split('-').reverse().join('.') : '';
+  return trains.map(t => {
+    const no = String(t.number);
+    if (date && !String(t.departureDate).startsWith(date)) return `${no}: sana mos emas`;
+    if (want.length && !want.some(x => no.toUpperCase().includes(x))) return `${no}: tanlanmagan`;
+    const res = String(cfg.cls || '').split(',').map(k => CAR[SEATED.includes(k) ? 'o.rindiq' : k]).filter(Boolean);
+    const cars = (t.cars || []).filter(c => !res.length || res.some(r => r.test(c.type)));
+    if (!cars.length) return `${no}: tanlangan vagon turi yo‘q (bor: ${(t.cars || []).map(c => c.type).join(', ') || 'hech narsa'})`;
+    const free = f => findSeats([t], { ...cfg, ...f, n: 1, part: false })[0]?.total || 0;
+    const have = free({});
+    if (have) return `${no}: ${have} ta joy bor, ${cfg.n} ta kerak`;
+    if (cfg.max && free({ max: 0 })) return `${no}: narx ${cfg.max} so‘mdan yuqori`;
+    if ((cfg.berth || cfg.zone) && free({ berth: '', zone: '' })) return `${no}: joy bor, lekin o‘rin turi/zonasi mos emas`;
+    return `${no}: bo‘sh joy yo‘q`;
+  }).join('; ');
+}

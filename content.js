@@ -27,6 +27,7 @@ function GM_setValue(k, v) {
     depth: GM_getValue('depth', 4),
     kind: GM_getValue('kind', ''),
     cls: GM_getValue('cls', ''),
+    zone: GM_getValue('zone', ''),
     max: GM_getValue('max', 0),
     auto: GM_getValue('auto', false),
     tag: GM_getValue('tag', ''),
@@ -251,11 +252,37 @@ function GM_setValue(k, v) {
     send({ type: 'pay', tune: cfg.tune, start: st.bookAt || Date.now(), info: {
       train: pick(/(?:^|\s)\d{3}[ ]?[A-ZА-ЯЎ](?=\s|$)/m).trim(), date: pick(/\d{2}\.\d{2}\.\d{4}/),
       time: (t.match(/\b\d{2}:\d{2}\b/g) || [])[0] || '', arrive: (t.match(/\b\d{2}:\d{2}\b/g) || [])[1] || '', car: x.car || savedCar() || parseCar(all), seats: (x.seats || []).join(', '),
+      cars: savedCars(), ctype: (savedCars()[parseInt(x.car || savedCar(), 10)] || [])[0] || '', code: (savedCars()[parseInt(x.car || savedCar(), 10)] || [])[1] || '',
       n: cfg.n, disc: st.discN || 0, secs: secs, names: x.names, price: (st.price || '').trim()
     } });
     showTip(9000);
   }
-  function why(t) { send({ type: 'why', text: 'Bron qilinmadi: ' + t.replace('\u26A0 ', '') }); }
+  function why(t) {
+    send({ type: 'why', text: 'Bron qilinmadi: ' + t.replace('\u26A0 ', ''), log: steps() });
+  }
+  // Har bir qadam: topilgandan beri o‘tgan vaqt va oldingi qadam qancha turgani
+  function steps() {
+    var out = [];
+    try {
+      var a = JSON.parse(sessionStorage.getItem('urx_log') || '[]'), from = +sessionStorage.getItem('urx_foundAt') || 0;
+      var at = a.map(function (x) { return parseFloat(x); });
+      out = a.map(function (x, i) {
+        var end = i + 1 < a.length ? at[i + 1] : from ? (Date.now() - from) / 1000 : at[i];
+        return (i + 1) + ') ' + x.replace(/^[\d.]+s /, '') + ': ' + Math.max(0, end - at[i]).toFixed(1) + ' s';
+      });
+    } catch (e) { /* ignore */ }
+    return out;
+  }
+  // Joy topilgandan keyingi har bir qadam vaqti
+  function step_(t) {
+    try {
+      var from = +sessionStorage.getItem('urx_foundAt') || 0;
+      if (!from || Date.now() - from > 180000) return;
+      var a = JSON.parse(sessionStorage.getItem('urx_log') || '[]');
+      a.push(((Date.now() - from) / 1000).toFixed(1) + 's ' + t);
+      sessionStorage.setItem('urx_log', JSON.stringify(a.slice(-25)));
+    } catch (e) { /* ignore */ }
+  }
   function apiOk(since) { try { return +sessionStorage.getItem('urx_apiOk') >= since; } catch (e) { return false; } }
   function notify(text, times) {
     send({ type: 'tg', text: text });
@@ -279,7 +306,7 @@ function GM_setValue(k, v) {
       }, function () { /* ignore */ });
     } catch (err) { /* ignore */ }
   }
-  function say(t) { if (msg.textContent !== t) msg.textContent = t; }
+  function say(t) { if (msg.textContent !== t) { msg.textContent = t; step_(t); } }
   function put(el, html) { if (el.urxHtml !== html) { el.urxHtml = html; el.innerHTML = html; } }
   function resetRun() { try { sessionStorage.removeItem('urx_car'); } catch (e) { /* ignore */ } st.kept = []; st.splitNow = false; st.shortAt = 0; st.formAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
   function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; st.discN = 0; }
@@ -429,6 +456,8 @@ function GM_setValue(k, v) {
     'kupe': /kupe|купе/i,
     'sv': /(^|[^a-zа-яё])(sv|св|lyuks|люкс)(?![a-zа-яё])/i,
     'o.rindiq': /o.rindiq|сидяч/i,
+    'yumshoq': /yumshoq|мягк/i,
+    'umumiy': /umumiy|общи/i,
     'ekonom': /ekonom|econom|эконом/i,
     'biznes': /biznes|business|бизнес/i,
     'vip': /(^|[^a-zа-яё])(vip|вип)(?![a-zа-яё])/i
@@ -442,7 +471,7 @@ function GM_setValue(k, v) {
   // Ochiq vagon sxema ustidagi yozuvdan olinadi: "09 vagon" va "Plaskartli, 3П"
   function current() {
     var lines = textOf(document.body).split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-    var re = /^(pla\S*kart\S*|kupe|sv|lyuks|o.rindiqli|ekonom\S*|biznes\S*|vip|плацкарт\S*|купе|св|сидяч\S*)\s*,\s*\S{1,6}$/i;
+    var re = /^(pla\S*kart\S*|kupe|sv|lyuks|o.rindiqli|yumshoq\S*|umumiy|мягк\S*|общ\S*|ekonom\S*|biznes\S*|vip|плацкарт\S*|купе|св|сидяч\S*)\s*,\s*\S{1,6}$/i;
     for (var i = 0; i < lines.length; i++) {
       if (!re.test(lines[i])) continue;
       var n = parseCar(lines[i - 1] || '');
@@ -458,8 +487,13 @@ function GM_setValue(k, v) {
   // Ochiq vagon raqami joy tanlanayotganda eslab qolinadi: keyingi sahifalarda u ko‘rinmaydi
   function rememberCar() {
     var n = current().n || (st.car !== null ? carNo(carList()[st.car]) : null);
-    if (n) try { sessionStorage.setItem('urx_car', n); } catch (e) { /* ignore */ }
+    if (n) try {
+      sessionStorage.setItem('urx_car', n);
+      var cur = current();
+      if (cur.type) { var m = savedCars(); m[n] = [cur.type, cur.code]; sessionStorage.setItem('urx_cars', JSON.stringify(m)); }
+    } catch (e) { /* ignore */ }
   }
+  function savedCars() { try { return JSON.parse(sessionStorage.getItem('urx_cars')) || {}; } catch (e) { return {}; } }
   function savedCar() { try { return +sessionStorage.getItem('urx_car') || null; } catch (e) { return null; } }
   // Saytda ekonom/biznes/VIP alohida yozilmaydi: hammasi "O‘rindiqli", farqi narxda
   var SEATED = ['ekonom', 'biznes', 'vip'];
@@ -480,8 +514,22 @@ function GM_setValue(k, v) {
   function carOk(card) {
     return !(cfg.max && priceOf(card) > cfg.max) && levelOk(card);
   }
-  // Qaysi tur tugmasi ochilishi kerak
+  function clsList() { return cfg.cls ? cfg.cls.split(',') : []; }
+  function clsMatch(names) {
+    var l = clsList();
+    return !l.length || l.some(function (k) { return names.indexOf(k) >= 0 || (SEATED.indexOf(k) >= 0 && names.indexOf('o.rindiq') >= 0); });
+  }
+  function apiOk(type) {
+    var l = clsList().filter(function (k) { return APICAR[k]; });
+    return !l.length || l.some(function (k) { return APICAR[k].test(type); });
+  }
+  // Qaysi tur tugmasi ochilishi kerak (bir nechta tur tanlansa navbat bilan)
   function wanted() {
+    var l = clsList();
+    if (l.length > 1) {
+      var have = l.filter(typeTab);
+      return have.length ? have[(st.ti || 0) % have.length] : (l.indexOf(current().type) >= 0 ? current().type : l[0]);
+    }
     if (SEATED.indexOf(cfg.cls) >= 0 && !typeTab(cfg.cls) && (current().type === 'o.rindiq' || typeTab('o.rindiq'))) return 'o.rindiq';
     return cfg.cls;
   }
@@ -494,6 +542,8 @@ function GM_setValue(k, v) {
   // Kartadagi bo‘sh joylar soni yetarlimi (soni yozilmagan bo‘lsa, ochib tekshiriladi)
   function hasRoom(card) {
     var m = textOf(card).replace(/[\s\S]*vagon/i, '').match(/(\d+)\s*(?:ta\s*)?(?:bo.sh\s*)?joy/i);
+    var places = apiPlaces(carNo(card));
+    if (places) return places.length >= (st.splitNow ? 1 : cfg.n);
     return carOk(card) && (!m || +m[1] >= (st.splitNow ? 1 : cfg.n));
   }
   // Bu poyezdda mos joy yo‘q: ro‘yxatga qaytib, boshqa poyezdni kutamiz
@@ -503,6 +553,12 @@ function GM_setValue(k, v) {
     return cfg.split && cfg.n > 1 && !off;
   }
   function giveUp(text) {
+    // Bir nechta tur tanlangan bo'lsa, avval keyingi turdagi vagonlar tekshiriladi
+    if ((st.ti || 0) + 1 < clsList().filter(typeTab).length) {
+      st.ti = (st.ti || 0) + 1; st.triedCars = []; st.car = null; st.noCar = 0; st.tabbed = 0; st.waitUntil = Date.now() + 500;
+      return;
+    }
+    st.ti = 0;
     // Avval bitta vagondan qidiriladi; topilmasa, ruxsat bo‘lsa vagonlarga bo‘linadi
     if (canSplit() && !st.splitNow) {
       st.splitNow = true; st.triedCars = []; st.car = null; st.noCar = 0; st.waitUntil = Date.now() + 500;
@@ -551,7 +607,7 @@ function GM_setValue(k, v) {
     if (!cars.length) return !cfg.max;
     var open = cars.map(carNo).indexOf(cur.n);
     var low = Math.min.apply(null, cars.filter(function (c, k) { return st.triedCars.indexOf(k) < 0 && hasRoom(c) && carOk(c); }).map(function (c) { return priceOf(c) || 1e12; }));
-    if (cur.n !== null && open >= 0 && carOk(cars[open]) && (st.car === open || (st.car === null && !((priceOf(cars[open]) || 1e12) > low)))) { st.car = open; st.noCar = 0; return true; }
+    if (cur.n !== null && open >= 0 && carOk(cars[open]) && (!apiPlaces(cur.n) || hasRoom(cars[open])) && (st.car === open || (st.car === null && !((priceOf(cars[open]) || 1e12) > low)))) { st.car = open; st.noCar = 0; return true; }
     if (st.car !== null && cars[st.car] && carOk(cars[st.car])) {
       if (cur.n === null || open === st.car) return true;
       fire(cars[st.car]); st.waitUntil = now + 500; st.car = null;
@@ -700,7 +756,9 @@ function GM_setValue(k, v) {
   }
   function pickSeat(free, sel, all) {
     var last = Math.max.apply(null, all.map(function (x) { return +x.id; }));
-    var berth = !cfg.cls || cfg.cls === 'kupe' || cfg.cls === 'plaskart' ? cfg.berth : '';
+    var berth = clsList().every(function (k) { return k === 'kupe' || k === 'plaskart'; }) ? cfg.berth : '';
+    if (current().type === 'plaskart') free = free.filter(function (x) { return zoneOk(+x.id, 'plaskart'); });
+    if (!free.length) return;
     var id = chooseSeat(free.map(function (x) { return +x.id; }), sel.map(function (x) { return +x.id; }),
       cfg.n - (st.kept || []).length - sel.length, last, berth, cfg.near);
     return free.filter(function (x) { return +x.id === id; })[0];
@@ -743,12 +801,15 @@ function GM_setValue(k, v) {
     });
     // Hamma joy "kulrang" chiqsa, rang belgisi ishonchsiz: bosib tekshirishga o‘tamiz
     // Plaskart, kupe va SV: ko‘k = bo‘sh. Boshqa vagonlar: oppoq = bo‘sh, kulrang oq = band
-    var type = current().type || cfg.cls;
+    var type = current().type || clsList()[0] || '';
     var blueFree = type ? (type === 'kupe' || type === 'plaskart' || type === 'sv') : all.some(isBlue);
     var colored = free.filter(function (x) { return blueFree ? isBlue(x) : !isGrey(x); });
     // Rang bo‘yicha joy yetmasa, qolganlari ham bosib tekshiriladi (band joy tanlanmaydi)
     if (colored.length + sel.length + kept >= cfg.n || (st.splitNow && colored.length)) free = colored;
     else free = all.filter(function (x) { return !has(x, BUSY) && st.badSeats.indexOf(x.id) < 0 && sel.indexOf(x) < 0; });
+    // Server ro‘yxati bo‘lsa, faqat undagi bo‘sh joylar tanlanadi (rang tahlili shart emas)
+    var places = apiPlaces(current().n);
+    if (places) free = all.filter(function (x) { return places.indexOf(+x.id) >= 0 && st.badSeats.indexOf(x.id) < 0 && sel.indexOf(x) < 0; });
     if (free.length && (st.splitNow || free.length + sel.length + kept >= cfg.n)) {
       var p = pickSeat(free, sel, all);
       st.mine[p.id] = look(p);
@@ -1290,7 +1351,7 @@ function syncRun(list) {
   // Poyezd kartasi tanlangan tur, vagon va narxga mosmi
   function fits(txt) {
     if (cfg.kind && !new RegExp(cfg.kind, 'i').test(txt)) return false;
-    var re = /(pla(?:s|ts|tz|c)kart\w*|плацкарт[а-я]*|kupe|купе|\bsv\b|lyuks|люкс|o.rindiqli|сидяч[а-я]*|ekonom\w*|econom\w*|эконом[а-я]*|biznes|business|бизнес|\bvip\b)/gi, m, marks = [];
+    var re = /(pla(?:s|ts|tz|c)kart\w*|плацкарт[а-я]*|kupe|купе|\bsv\b|lyuks|люкс|o.rindiqli|сидяч[а-я]*|yumshoq\w*|umumiy|мягк[а-я]*|общи[а-я]*|ekonom\w*|econom\w*|эконом[а-я]*|biznes|business|бизнес|\bvip\b)/gi, m, marks = [];
     while ((m = re.exec(txt))) marks.push({ name: m[1], i: m.index });
     var parts = marks.map(function (x, k) {
       return { name: x.name, body: txt.slice(x.i + x.name.length, k + 1 < marks.length ? marks[k + 1].i : txt.length) };
@@ -1299,7 +1360,7 @@ function syncRun(list) {
     var res = { known: true, max: 0, sum: 0 }, any = false;
     parts.forEach(function (q) {
       var names = typesIn(q.name);
-      if (cfg.cls && names.indexOf(cfg.cls) < 0 && !(SEATED.indexOf(cfg.cls) >= 0 && names.indexOf('o.rindiq') >= 0)) return false;
+      if (!clsMatch(names)) return false;
       var free = q.body.match(/^\s*[:\-]?\s*(\d+)(?!\d|[ \u00a0,.]\d{3}|[ \u00a0]*(so.?m|sum|uzs|\u0441\u0443\u043c))/i);
       if (NOSEAT.test(q.body) || (free && +free[1] === 0)) return false;
       if (cfg.max) {
@@ -1311,6 +1372,52 @@ function syncRun(list) {
       else { res.max = Math.max(res.max, +free[1]); res.sum += +free[1]; }
     });
     return any ? res : null;
+  }
+
+  // --- Server javobi (ilova saytning javobidan saqlab qo‘yadi) ---
+  var APICAR = { plaskart: /pla(s|ts|tz|c)kart|плацкарт/i, kupe: /kupe|купе/i, sv: /^(sv|св)$|lyuks|люкс/i, 'o.rindiq': /rindiq|сидяч/i, yumshoq: /yumshoq|мягк/i, umumiy: /umumiy|общи/i };
+  // Bakavoysiz: plaskartda 36 dan katta (yon) joylar olinmaydi
+  function zoneOk(n, type) { return cfg.zone !== 'main' || !APICAR.plaskart.test(type || '') || n <= 36; }
+  function trainOk(t) { var w = cfg.train.toUpperCase().split(',').map(function (x) { return x.trim(); }).filter(Boolean); return !w.length || w.some(function (x) { return t.toUpperCase().indexOf(x) >= 0; }); }
+  function stored(key) { try { var d = JSON.parse(sessionStorage.getItem(key)); return d && Date.now() - d.t < 60000 ? d : null; } catch (e) { return null; } }
+  function plainNo(t) { return String(t).replace(/\s/g, '').toUpperCase(); }
+  function berthOk(n) { return cfg.berth === 'low' ? n % 2 === 1 : cfg.berth === 'up' ? n % 2 === 0 : true; }
+  // Ro‘yxatdagi poyezdda mos joy soni. null: ma’lumot yo‘q, sahifa matni o‘qiladi
+  function apiSeats(train) {
+    var d = stored('urx_list');
+    if (!d || !train || SEATED.indexOf(cfg.cls) >= 0) return null;
+    var t = d.list.filter(function (x) { return plainNo(x.number) === plainNo(train); })[0];
+    if (!t) return null;
+    var res = { known: true, sum: 0, max: 0 };
+    (t.cars || []).forEach(function (c) {
+      if (!apiOk(c.type)) return;
+      var tf = c.tariffs || [], free = +c.freeSeats || 0, x = c.seatDetail || {};
+      if (APICAR['o.rindiq'].test(c.type)) {
+        free = tf.filter(function (f) { return !cfg.max || f.tariff <= cfg.max; }).reduce(function (s, f) { return s + (+f.freeSeats || 0); }, 0);
+      } else {
+        if (cfg.max && tf.length && Math.min.apply(null, tf.map(function (f) { return f.tariff; })) > cfg.max) return;
+        if (cfg.berth === 'low') free = (+x.down || 0) + (+x.lateralDn || 0);
+        if (cfg.berth === 'up') free = (+x.up || 0) + (+x.lateralUp || 0);
+      }
+      if (cfg.zone === 'main' && APICAR.plaskart.test(c.type)) free = (cfg.berth === 'up' ? 0 : +x.down || 0) + (cfg.berth === 'low' ? 0 : +x.up || 0);
+      res.sum += free; res.max = Math.max(res.max, free);
+    });
+    return res;
+  }
+  // Ochilgan poyezdda shu vagonning bo‘sh joy raqamlari. null: ma’lumot yo‘q
+  function apiPlaces(carNum) {
+    var d = stored('urx_det');
+    if (!d || !carNum || SEATED.indexOf(cfg.cls) >= 0) return null;
+    var out = null;
+    d.groups.forEach(function (g) {
+      g.cars.forEach(function (c) {
+        if (c.n !== carNum) return;
+        var ok = apiOk(g.type) && !(cfg.max && g.tariff > cfg.max);
+        var seated = APICAR['o.rindiq'].test(g.type);
+        out = ok ? c.places.filter(function (n) { return seated || (berthOk(n) && zoneOk(n, g.type)); }) : [];
+      });
+    });
+    return out;
   }
 
   // Javobi kutilayotgan "Izlash": sahifa qayta yuklansa ham yo‘qolmaydi
@@ -1330,7 +1437,6 @@ function syncRun(list) {
     if (st.chk && !st.bad && now - (st.errAt || 0) > 300) { st.errAt = now; st.bad = siteError(st.chk); }
     if (now - st.enteredAt < 250) return;
     var btns = leafMatch(/^\s*poyezdni\s*tanlash\s*$/i, 'button,a,div,span', 40);
-    var want = cfg.train.trim().toUpperCase();
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i], card = b, up = b.parentElement, lv = 0;
       while (up && up !== document.body && lv < 8) {
@@ -1339,9 +1445,11 @@ function syncRun(list) {
         card = up; up = up.parentElement; lv++;
       }
       var txt = card.innerText || '';
-      if (want && txt.toUpperCase().indexOf(want) < 0) continue;
+      if (!trainOk(txt)) continue;
       if (b.disabled || b.getAttribute('disabled') !== null) continue;
-      var found = fits(txt);
+      var train = (txt.match(/(?:^|\s)(\d{3}[ ]?[A-ZА-ЯЎ])(?=\s|$)/m) || [])[1] || '';
+      var srv = apiSeats(train);
+      var found = srv ? (srv.sum > 0 && !(cfg.kind && !new RegExp(cfg.kind, 'i').test(txt)) ? srv : null) : fits(txt);
       if (!found) continue;
       // Vagon turlari ajratilmagan kartada umumiy "joy yo'q" yozuvi hisobga olinadi
       if (found.plain && NOSEAT.test(txt)) continue;
@@ -1349,7 +1457,6 @@ function syncRun(list) {
       var have = found.known ? (cfg.split ? found.sum : found.max) : null;
       if (have !== null && have < (cfg.part ? 1 : cfg.full)) continue;
       var k = cfg.part && have !== null ? Math.min(cfg.full, have) : cfg.full;
-      var train = (txt.match(/(?:^|\s)(\d{3}[ ]?[A-ZА-ЯЎ])(?=\s|$)/m) || [])[1] || '';
       var note = 'Joy chiqdi! ' + (cfg.route || 'Kuzatuv') + (cfg.date ? ', ' + cfg.date : '') + (train ? ', poyezd ' + train : '') + ': ' +
         (found.known ? found.sum + ' ta bo\u2018sh joy' : 'joylar soni saytda ko\u2018rsatilmagan') + ' (' + cfg.full + ' yo\u2018lovchi' +
         (k < cfg.full ? ', ' + k + ' tasi uchun' : '') + ')';
@@ -1379,7 +1486,7 @@ function syncRun(list) {
         }
         continue;
       }
-      try { sessionStorage.setItem('urx_train', txt); if (!hit.n) sessionStorage.setItem('urx_foundAt', String(now)); } catch (e) { /* ignore */ }
+      try { sessionStorage.setItem('urx_train', txt); if (!hit.n) { sessionStorage.removeItem('urx_log'); sessionStorage.setItem('urx_foundAt', String(now)); } } catch (e) { /* ignore */ }
       if (st.chk && apiOk(st.chk)) endChk(true);
       setK(k);
       fire(b, [0, 2, 1][hit.n]);
@@ -1400,7 +1507,7 @@ function syncRun(list) {
     var ref = cfg.ref * 1000;
     // Oldingi so‘rov javobi kelmaguncha qayta bosilmaydi
     if (st.chk) { say('Sayt javobi kutilmoqda...'); return; }
-    if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000)) {
+    if (!st.lastRef || (window.__urxSolo ? now - st.lastRef >= ref : (window.__urxGo || 0) > st.lastRef && now - st.lastRef >= ref - 1000) || now - st.lastRef >= ref * 3) {
       var s = leafMatch(/^\s*izlash\s*$/i, 'button,a,div,span', 20)[0];
       send({ type: 'check', phase: 'start' });
       if (s) { st.bad = false; setChk(now); fire(s); } 
@@ -1417,7 +1524,7 @@ function syncRun(list) {
     var open = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
     if (!open) return false;
     // To‘lov oynasi chiqdi: bron qilindi deb hisoblanadi va darhol xabar beriladi
-    if (!st.shownAt) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now), n: cfg.n }); }
+    if (!st.shownAt) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now), n: cfg.n, log: steps() }); }
     if (now < st.afterAt) return true;
     st.afterAt = now + 60;
     if (!st.personal) {
@@ -1435,7 +1542,7 @@ function syncRun(list) {
     })[0];
     if (pay) {
       var got = typesIn(document.body.innerText || '');
-      if (cfg.cls && got.length && got.indexOf(cfg.cls) < 0 && !(SEATED.indexOf(cfg.cls) >= 0 && got.indexOf('o.rindiq') >= 0)) {
+      if (got.length && !clsMatch(got)) {
         st.booked = false;
         stopRun('Vagon turi mos emas (' + got.join(', ') + '). To\u2018lov bosilmadi, tekshiring');
         return true;
@@ -1546,7 +1653,9 @@ function syncRun(list) {
     var waiting = cfg.on && !st.pay && !st.learning && !window.__logging &&
       (st.booked || (href.indexOf('cars-page') >= 0 && st.goN > 0));
     if (!waiting || key !== progKey) { progKey = key; progAt = now; return; }
-    if (now - progAt < 60000) return;
+    // "Davom etish" 20 martadan keyin ham o‘tmasa (joy olib qo‘yilgan), 60 emas, 8 soniyada qaytiladi
+    if (now - progAt < (st.goN > 20 && st.step === 'seat' ? 8000 : 60000)) return;
+    why('qadam ' + Math.round((now - progAt) / 1000) + ' soniya siljimadi (' + (msg.textContent || st.step) + ')');
     progAt = now; st.booked = false; st.finished = false; st.step = ''; st.goN = 0; st.goAt = 0; resetRun();
     notify('Qadam to\u2018xtab qoldi, kuzatuv qayta boshlandi. Buyurtmalarni ham tekshiring', 2);
     location.href = sessionStorage.getItem('urx_trainsUrl') || '/uz/home';
@@ -1564,10 +1673,21 @@ function syncRun(list) {
     if (text && text !== errSeen) send({ type: 'shot', text: 'Saytda xato: ' + text });
     errSeen = text;
   }
+  // Poyezd topilgandan 60 soniyada to‘lov oynasi chiqmasa, qayerda turgani yoziladi
+  var slowAt = 0;
+  function watchSlow(now) {
+    var from = 0;
+    try { from = +sessionStorage.getItem('urx_foundAt') || 0; } catch (e) { /* ignore */ }
+    if (!from || st.pay || st.shownAt || from === slowAt || now - from < 60000 || now - from > 180000) return;
+    slowAt = from;
+    var a = steps();
+    why('60 soniyada yakunlanmadi. To\u2018xtagan qadam: ' + (a.length ? a[a.length - 1] : 'noma\u2019lum'));
+  }
   function run() {
     var now = Date.now();
     if (now - lastTick < 45) return;
     lastTick = now;
+    watchSlow(now);
     watchErrors(now);
     unstick(now);
     var need = !!(cfg.on && (st.booked || (cfg.watch && location.href.indexOf('trains-page') >= 0) ||
