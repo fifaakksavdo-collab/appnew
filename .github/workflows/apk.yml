@@ -82,6 +82,10 @@ jobs:
           s = s.replace(anchor, anchor + '\n        getSettings().setSupportZoom(false);');
           const end = s.indexOf('public RNCWebView(');
           s = s.slice(0, end) + '@Override\n    protected void onWindowVisibilityChanged(int visibility) {\n        super.onWindowVisibilityChanged(View.VISIBLE);\n    }\n\n    ' + s.slice(end);
+          // Fonda ilova buyruqlari ushlanib qolmasligi uchun taymer Android ichida ishlaydi
+          const cls = 'public RNCWebView(';
+          const tick = 'private final android.os.Handler urxHandler = new android.os.Handler(android.os.Looper.getMainLooper());\n    private final Runnable urxTick = new Runnable() {\n        @Override public void run() {\n            resumeTimers();\n            evaluateJavascript("window.__tick&&window.__tick({type:\'tick\'})", null);\n            urxHandler.postDelayed(this, 250);\n        }\n    };\n\n    @Override\n    protected void onAttachedToWindow() {\n        super.onAttachedToWindow();\n        urxHandler.removeCallbacks(urxTick);\n        urxHandler.post(urxTick);\n    }\n\n    @Override\n    protected void onDetachedFromWindow() {\n        urxHandler.removeCallbacks(urxTick);\n        super.onDetachedFromWindow();\n    }\n\n    ';
+          s = s.replace(cls, () => tick + cls);
           fs.writeFileSync(file, s);
           EOF
           node patch.js
