@@ -79,7 +79,7 @@ async function toUser(env, key, message, extra = {}) {
 }
 // ===== Kanaldagi APK =====
 // Pastda doim turadigan yagona tugma
-const APK_BTN = { keyboard: [[{ text: '📥 Ilovani yuklab olish' }]], resize_keyboard: true, is_persistent: true };
+const APK_BTN = { keyboard: [[{ text: '📥 Ilovani yuklab olish' }], [{ text: '🔍 Kuzatuvlar' }, { text: '🎬 Video qo‘llanma' }], [{ text: '❓ Yordam' }, { text: '💬 Aloqa' }]], resize_keyboard: true, is_persistent: true };
 // Menyu tugmasi matni ("Ilovani yuklab olish"), buyruq (/apk) yoki inline tugma
 const wantsApk = t => String(t || '').length < 60 && /^\/(apk|yuklash|yuklab\w*|download|ilova)(@\w+)?$|yukla(b|sh)/i.test(String(t || '').trim());
 async function apk(env, u, token = env.USER_BOT_TOKEN || env.BOT_TOKEN) {
@@ -119,6 +119,44 @@ async function apk(env, u, token = env.USER_BOT_TOKEN || env.BOT_TOKEN) {
   }
   return true;
 }
+// ===== Video qo‘llanma =====
+const VIDEOS = ['Eticket akkaunt ulash', 'Kuzatuv yaratish', 'Yo‘lovchi qo‘shish', 'Obuna sotib olish', 'PDF chiptani yuklab olish', 'Murojaat yo‘llash'];
+const vidInit = env => env.DB.prepare('CREATE TABLE IF NOT EXISTS videos (n INTEGER PRIMARY KEY, file TEXT)').run();
+// Admin botga: video + izohda raqam (1-6). /videolar — holat, /ochir 3 — o‘chirish
+async function videoCommand(env, m) {
+  if (!m || String(m.from?.id) !== String(env.CHAT_ID)) return false;
+  const v = m.video || (/^video\//.test(m.document?.mime_type || '') ? m.document : null);
+  const t = String((v ? m.caption : m.text) || '').trim();
+  const del = !v && t.match(/^\/ochir\s+([1-6])$/i);
+  if (!v && !del && !/^\/videolar$/i.test(t)) return false;
+  const say = s => tg(env, 'sendMessage', { chat_id: m.chat.id, text: s });
+  await vidInit(env);
+  if (v) {
+    if (!/^[1-6]$/.test(t)) await say('Videoni qayta yuboring va izohiga faqat raqam yozing (1-6):\n' + VIDEOS.map((x, i) => `${i + 1} — ${x}`).join('\n'));
+    else if (v.file_size > 20 * 1024 * 1024) await say('⚠️ Video 20 MB dan katta. Siqib, qayta yuboring.');
+    else {
+      await env.DB.prepare('INSERT OR REPLACE INTO videos (n, file) VALUES (?, ?)').bind(+t, v.file_id).run();
+      await say(`✅ ${t}-video saqlandi: ${VIDEOS[t - 1]}`);
+    }
+    return true;
+  }
+  if (del) await env.DB.prepare('DELETE FROM videos WHERE n = ?').bind(+del[1]).run();
+  const has = (await env.DB.prepare('SELECT n FROM videos').all()).results.map(r => r.n);
+  await say(VIDEOS.map((x, i) => `${has.includes(i + 1) ? '✅' : '⬜'} ${i + 1} — ${x}`).join('\n'));
+  return true;
+}
+async function videoFile(env, req, n) {
+  await vidInit(env);
+  const r = await env.DB.prepare('SELECT file FROM videos WHERE n = ?').bind(+n).first();
+  if (!r) return text('Topilmadi', 404);
+  const f = (await tg(env, 'getFile', { file_id: r.file })).result;
+  if (!f) return text('Fayl olinmadi', 502);
+  const range = req.headers.get('Range');
+  const res = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${f.file_path}`, range ? { headers: { Range: range } } : {});
+  const headers = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+  for (const k of ['Content-Length', 'Content-Range']) if (res.headers.get(k)) headers[k] = res.headers.get(k);
+  return new Response(res.body, { status: res.status, headers });
+}
 async function userBot(env, msg) {
   if (!msg || msg.chat?.type !== 'private') return;
   const key = String(msg.text || '').trim().match(/^(?:\/start(?:@\w+)?\s+)?([a-f0-9]{32})$/i)?.[1]?.toLowerCase();
@@ -141,12 +179,95 @@ async function watchNotice(env, m) {
   await toUser(env, m.key, `🔍✨ Kuzatuv yoqildi! 🚀\n${LINE}\n🚉 ${clean(w.from, 60)} ➡️ ${clean(w.to, 60)}\n📅 Sana: ${clean(w.date, 20)}\n🚆 Poyezd: ${clean(w.train || 'istalgan', 20)}\n👥 Yo‘lovchilar: ${clean(w.n, 3)}\n${w.auto ? '⚡ Avto-bron: yoqilgan' : '🔔 Avto-bron: o‘chiq, joy chiqsa xabar beriladi'}\n\n👀 Joy qidirilmoqda… ⏳\n📱 Ilovani yopib tashlamang 🙏`);
 }
 const KIND = { pay: '💳 To‘lov', idea: '💡 Taklif', complaint: '⚠️ Shikoyat', refund: '↩️ To‘lovni qaytarish arizasi' };
+// ===== Chat =====
+const chatInit = env => env.DB.prepare('CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, who TEXT, text TEXT, file TEXT, name TEXT, created INTEGER)').run();
+async function addChat(env, key, who, text, file, name) {
+  await chatInit(env);
+  await env.DB.prepare('INSERT INTO chat (key, who, text, file, name, created) VALUES (?, ?, ?, ?, ?, ?)').bind(key, who, text || '', file || '', name || '', Date.now()).run();
+}
+const chatList = async (env, key) => { await chatInit(env); return (await env.DB.prepare('SELECT id, who, text, name, created FROM (SELECT * FROM chat WHERE key = ? ORDER BY id DESC LIMIT 100) ORDER BY id').bind(key).all()).results; };
+async function chatFile(env, key, id) {
+  const r = isKey(key) && await env.DB.prepare('SELECT file, name FROM chat WHERE id = ? AND key = ?').bind(+id, key).first();
+  if (!r?.file) return text('Topilmadi', 404);
+  const f = (await tg(env, 'getFile', { file_id: r.file })).result;
+  const res = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${f.file_path}`);
+  const ext = r.name.split('.').pop().toLowerCase();
+  return new Response(res.body, { headers: { 'Content-Type': { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' }[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' } });
+}
+// ===== Obuna va menyu =====
+const channel = env => env.CHANNEL || env.APK_CHANNEL;
+async function gate(env, u) {
+  const q = u.callback_query, m = q ? q.message : u.message, token = env.USER_BOT_TOKEN;
+  if (!m || m.chat.type !== 'private') return false;
+  const say = (t, extra = {}) => tg(env, 'sendMessage', { chat_id: m.chat.id, text: t, ...extra }, token);
+  const t = String(u.message?.text || '');
+  const key = t.match(/^(?:\/start(?:@\w+)?\s+)?([a-f0-9]{32})$/i)?.[1]?.toLowerCase();
+  await init(env);
+  if (key) await env.DB.prepare('INSERT OR REPLACE INTO users (key, chat) VALUES (?, ?)').bind(key, String(m.chat.id)).run();
+  if (q) await tg(env, 'answerCallbackQuery', { callback_query_id: q.id }, token).catch(() => {});
+  // Ikkala kanalga ham obuna majburiy. Egasi tekshirilmaydi
+  const need = [[channel(env), '📢 Asosiy kanal'], [env.BOOK_CHANNEL, '🎫 Bronlar kanali']].filter(x => x[0]);
+  if (need.length && String(m.chat.id) !== String(env.CHAT_ID)) {
+    const no = [];
+    for (const [id, title] of need) {
+      const r = await tg(env, 'getChatMember', { chat_id: id, user_id: (q || u.message).from.id }, token).catch(() => null);
+      if (!['creator', 'administrator', 'member'].includes(r?.result?.status)) no.push([{ text: title, url: 'https://t.me/' + String(id).replace('@', '') }]);
+    }
+    if (no.length) {
+      await say('Botdan foydalanish uchun quyidagi kanallarga obuna bo‘ling, so‘ng tasdiqlang.', { reply_markup: { inline_keyboard: [...no, [{ text: '✅ Obunani tasdiqlash', callback_data: 'sub' }]] } });
+      return true;
+    }
+  }
+  const menu = { reply_markup: APK_BTN };
+  if (q?.data === 'sub' || key || t.startsWith('/start')) await say(key ? '✅ Bot ilovaga ulandi. Bo‘limni tanlang.' : '✅ Xush kelibsiz! Bo‘limni tanlang.', menu);
+  else if (/Kuzatuvlar/.test(t)) {
+    const d = await env.DB.prepare('SELECT d.data FROM devices d JOIN users u ON u.key = d.key WHERE u.chat = ? ORDER BY d.seen DESC').bind(String(m.chat.id)).first();
+    const w = JSON.parse(d?.data || '{}').watches?.filter(x => x.active) || [];
+    await say(w.length ? w.map(x => `🔍 ${x.from} → ${x.to}\n📅 ${x.date} · tekshiruv: ${x.total}`).join('\n\n') : 'Faol kuzatuv yo‘q. Ilovada yoqing.', menu);
+  } else if (/Video/.test(t)) await say(env.VIDEO_URL || 'Video qo‘llanma tez orada qo‘shiladi.', menu);
+  else if (/Yordam/.test(t)) await say('1) Ilovani yuklab oling.\n2) Profil → Bot va murojaat → Botni ulash.\n3) Eticket akkauntiga kiring va kuzatuv yoqing.\n4) Joy band qilinsa, shu yerga xabar keladi: ilovada to‘lang.\n\n/maxfiy — bronlaringizni kanalda ko‘rsatmaslik yoki qayta yoqish.', menu);
+  else if (/Aloqa/.test(t)) await say('Murojaat ilovadan yuboriladi:\nProfil → Bot va murojaat → Murojaat yuborish.\nJavob ilovadagi chatga va shu botga keladi.', menu);
+  else if (t === '/maxfiy') {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS hidden (chat TEXT PRIMARY KEY)').run();
+    const r = await env.DB.prepare('DELETE FROM hidden WHERE chat = ?').bind(String(m.chat.id)).run();
+    if (!r.meta.changes) await env.DB.prepare('INSERT INTO hidden (chat) VALUES (?)').bind(String(m.chat.id)).run();
+    await say(r.meta.changes ? 'Bronlaringiz kanalda ko‘rsatiladi.' : 'Bronlaringiz kanalda ko‘rsatilmaydi.', menu);
+  } else return false;
+  return true;
+}
+async function toChannel(env, key, t) {
+  const to = env.BOOK_CHANNEL || channel(env);
+  if (!to) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS hidden (chat TEXT PRIMARY KEY)').run();
+  const chat = await chatOf(env, key);
+  if (chat && await env.DB.prepare('SELECT chat FROM hidden WHERE chat = ?').bind(chat).first()) return;
+  const p = String(t.names || '').split(',')[0].trim().split(/\s+/), name = clean(p[1] || p[0] || 'Yo‘lovchi', 30);
+  const head = t.secs ? `⚡ <b>ChiptaBron bosh biletni ${clean(t.secs, 6)} soniyada ushladi!</b> 🚀` : '⚡ <b>ChiptaBron bosh biletni ushladi!</b> 🚀';
+  const esc = v => clean(v || '-').replace(/&/g, '&amp;');
+  const body = [head, LINE, `🚉 <b>${esc(t.route)}</b>`, `📅 Sana: ${esc(t.date)} ${clean(t.time || '')}`, `🚆 Poyezd: ${esc(t.train)}`, `🚃 Vagon: ${esc(t.car)}`, `💺 Joy: ${esc(t.seats)}`, priceLine(t), Number(t.disc) > 0 ? `🎓 Talaba chegirmasi: ${clean(t.disc, 2)} yo‘lovchi` : null, `👤 Yo‘lovchi: ${esc(name)}`, LINE, '🎫 Siz ham ChiptaBron bilan joy band qiling!'].filter(Boolean).join('\n');
+  // Xato bo‘lsa admin botga sababi yoziladi
+  await tg(env, 'sendMessage', { chat_id: to, text: body, parse_mode: 'HTML' }, env.USER_BOT_TOKEN)
+    .catch(e => tg(env, 'sendMessage', { chat_id: env.CHAT_ID, text: '⚠️ Kanalga bron xabari yuborilmadi: ' + e.message }).catch(() => {}));
+}
+const PAY_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px system-ui;text-align:center;padding:60px 20px"><p>To‘lov oynasi ilovada ochiladi</p><a style="display:inline-block;background:#0A34A8;color:#fff;padding:16px 28px;border-radius:14px;text-decoration:none" href="intent://pay#Intent;scheme=chiptabron;S.browser_fallback_url=about%3Ablank;end">Ilovada to‘lash</a>`;
 async function ticket(env, m) {
   const body = clean(m.text, 1000).trim();
-  if (!KIND[m.kind] || body.length < 5) throw new Error('Murojaat matni yoki turi noto‘g‘ri');
+  const file = m.file?.data ? m.file : null;
+  if (!KIND[m.kind] || (!file && body.length < 2)) throw new Error('Murojaat matni yoki turi noto‘g‘ri');
   if (!(await chatOf(env, m.key))) throw new Error('Javob olish uchun avval Telegram botni ulang');
   const sent = await tg(env, 'sendMessage', { chat_id: env.CHAT_ID, text: `📩 Yangi murojaat\n${LINE}\n📌 Turi: ${KIND[m.kind]}\n📱 Qurilma ID: ${clean(m.dev || '-', 8)}${contact(m)}\n\n📝 ${body}\n${LINE}\n↪️ Javob berish uchun shu xabarga “Reply” qiling.` });
+  let fileId = '', fileName = '';
+  if (file) {
+    if (file.data.length > 7e6 || !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(file.type)) throw new Error('Faqat 5 MB gacha rasm yoki PDF');
+    fileName = clean(file.name, 80) || 'fayl';
+    const f = new FormData(); f.append('chat_id', env.CHAT_ID); f.append('reply_to_message_id', String(sent.result.message_id));
+    f.append('document', new Blob([Uint8Array.from(atob(file.data), c => c.charCodeAt(0))], { type: file.type }), fileName);
+    const d = (await tg(env, 'sendDocument', f)).result;
+    fileId = d.document.file_id;
+    await env.DB.prepare('INSERT OR REPLACE INTO tickets (msg, key) VALUES (?, ?)').bind(d.message_id, m.key).run();
+  }
   await init(env);
+  await addChat(env, m.key, 'u', body, fileId, fileName);
   await env.DB.prepare('INSERT INTO msgs (dev, key, kind, text, created) VALUES (?, ?, ?, ?, ?)').bind(clean(m.dev, 8), m.key, m.kind, body, Date.now()).run();
   await env.DB.prepare('INSERT OR REPLACE INTO tickets (msg, key) VALUES (?, ?)').bind(sent.result.message_id, m.key).run();
   await toUser(env, m.key, `📨✅ Murojaatingiz qabul qilindi!\n📌 ${KIND[m.kind]}\n\n⏳ Javobni shu yerda kuting 💙`);
@@ -155,6 +276,13 @@ async function adminReply(env, msg) {
   if (!msg || String(msg.chat?.id) !== String(env.CHAT_ID).trim() || !msg.reply_to_message) return;
   const row = await env.DB.prepare('SELECT key FROM tickets WHERE msg = ?').bind(msg.reply_to_message.message_id).first();
   if (!row) return;
+  const media = msg.document || msg.photo?.at(-1);
+  if (media) {
+    await addChat(env, row.key, 'a', msg.caption, media.file_id, msg.document?.file_name || 'rasm.jpg');
+    await toUser(env, row.key, '💬👨‍💻 Murojaatingizga javob keldi!\n\n' + (msg.caption || 'Sizga fayl yuborildi. Ilovadagi chatda oching.'));
+    return;
+  }
+  if (msg.text) await addChat(env, row.key, 'a', msg.text);
   const ok = !!msg.text && await toUser(env, row.key, `💬👨‍💻 Murojaatingizga javob keldi!\n${LINE}\n${msg.text.slice(0, 3500)}\n${LINE}\n🤝 Savol qolsa, ilovadan yana yozing.`);
   await tg(env, 'sendMessage', { chat_id: env.CHAT_ID, reply_to_message_id: msg.message_id, text: ok ? '✅ Javob foydalanuvchiga yuborildi' : '❌ Yuborilmadi. Faqat matn yuboriladi va foydalanuvchi botni bloklamagan bo‘lishi kerak.' });
 }
@@ -214,6 +342,24 @@ function priceLine(t) {
   const old = String(full).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   return `💵 Narx: <s>${disc < n ? '≈ ' : ''}${old} so‘m</s> ➡️ ${price} so‘m`;
 }
+async function errorShot(env, m) {
+  await init(env);
+  // Faqat ro‘yxatdagi qurilmadan qabul qilinadi
+  if (!isKey(m.key) || !(await env.DB.prepare('SELECT dev FROM devices WHERE dev = ? AND key = ?').bind(String(m.dev), m.key).first())) return;
+  const chat = await chatOf(env, m.key);
+  let p = {};
+  try { p = JSON.parse((await env.DB.prepare('SELECT data FROM profiles WHERE chat = ?').bind(chat || '').first())?.data || '{}'); } catch (_) { /* profil hali yo‘q */ }
+  const caption = [`⚠️ Bron xatosi`, `👤 ${clean(p.name || 'Noma’lum', 60)}${p.username ? ' @' + clean(p.username, 40) : ''}`, `📱 Qurilma: ${clean(m.dev, 8)}, versiya: ${clean(m.build, 10)}`, `🚉 ${clean(m.route, 80)} ${clean(m.date, 12)}`, `🚃 ${clean(m.cls || 'istalgan', 12)}, ${clean(m.n, 3)} yo‘lovchi`, `❗ ${clean(m.text, 300)}`].join('\n');
+  if (typeof m.img !== 'string' || !m.img || m.img.length > 5e6) {
+    await tg(env, 'sendMessage', { chat_id: env.CHAT_ID, text: caption + '\n(surat olinmadi)' });
+    return;
+  }
+  const f = new FormData();
+  f.append('chat_id', env.CHAT_ID);
+  f.append('caption', caption);
+  f.append('photo', new Blob([Uint8Array.from(atob(m.img.replace(/\s/g, '')), c => c.charCodeAt(0))], { type: 'image/jpeg' }), 'xato.jpg');
+  await tg(env, 'sendPhoto', f);
+}
 async function report(env, m) {
   if (m.pdf) {
     if (typeof m.pdf !== 'string' || m.pdf.length > 7 * 1024 * 1024 || !m.pdf.startsWith('JVBER')) throw new Error('PDF noto‘g‘ri yoki juda katta');
@@ -228,7 +374,8 @@ async function report(env, m) {
     const html = s => message.includes('<s>') ? s.split(/(<\/?s>)/).map(x => /^<\/?s>$/.test(x) ? x : x.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('') : s;
     const extra = message.includes('<s>') ? { parse_mode: 'HTML' } : {};
     await tg(env, 'sendMessage', { chat_id: env.CHAT_ID, text: html(message + contact(m)), ...extra });
-    await toUser(env, m.key, html(`${message}\n${LINE}\n⏰ To‘lov uchun taxminan 12 daqiqa bor!\n💳 Ilovani oching va to‘lang 👉📲`), extra);
+    await toUser(env, m.key, html(`${message}\n${LINE}\n⏰ To‘lov uchun taxminan 12 daqiqa bor!`), { ...extra, reply_markup: { inline_keyboard: [[{ text: '💳 Ilovada to‘lash', url: env.ORIGIN + '/pay' }]] } });
+    await toChannel(env, m.key, t);
   } else throw new Error('Hisobot ma’lumoti yo‘q');
 }
 // Sovg‘a kodlari: admin botda /kod buyrug‘i bilan yaratiladi
@@ -275,8 +422,8 @@ async function sync(env, m) {
   if (!isKey(m.key) || !/^[A-Z2-9]{8}$/.test(String(m.dev || ''))) return;
   // Faqat ruxsat etilgan maydonlar saqlanadi: login va parol bu yerga tushmaydi
   const tickets = (Array.isArray(m.tickets) ? m.tickets : []).slice(0, 30).map(t => ({ route: clean(t.route, 80), train: clean(t.train, 20), date: clean(t.date, 20), car: clean(t.car, 10), seats: clean(t.seats, 40), price: clean(t.price, 20), paid: !!t.paid, at: +t.at || 0 }));
-  const d = { tickets, linked: !!m.linked, saved: !!m.saved, plan: clean(m.plan, 5), used: +m.used || 0, seats: +m.seats || 0, until: +m.until || 0,
-    watches: (Array.isArray(m.watches) ? m.watches : []).slice(0, 20).map(w => ({ from: clean(w.from, 40), to: clean(w.to, 40), date: clean(w.date, 10), train: clean(w.train, 20), n: +w.n || 1, book: !!w.book, active: !!w.active, total: +w.total || 0, err: +w.err || 0, ok: +w.ok || 0, live: !!w.live })) };
+  const d = { relog: +m.relog || 0, build: clean(m.build, 20), lastWhy: clean(m.lastWhy, 200), tickets, linked: !!m.linked, saved: !!m.saved, plan: clean(m.plan, 5), used: +m.used || 0, seats: +m.seats || 0, until: +m.until || 0,
+    watches: (Array.isArray(m.watches) ? m.watches : []).slice(0, 20).map(w => ({ kind: clean(w.kind, 20), cls: clean(w.cls, 12), berth: clean(w.berth, 8), max: +w.max || 0, ref: +w.ref || 15, auto: !!w.auto, split: !!w.split, part: !!w.part, since: +w.since || 0, lastAt: +w.lastAt || 0, ok: +w.ok || 0, live: !!w.live, from: clean(w.from, 40), to: clean(w.to, 40), date: clean(w.date, 10), train: clean(w.train, 20), n: +w.n || 1, book: !!w.book, active: !!w.active, total: +w.total || 0, err: +w.err || 0, ok: +w.ok || 0, live: !!w.live })) };
   const prev = await env.DB.prepare('SELECT data FROM devices WHERE dev = ?').bind(m.dev).first();
   d.linkedAt = d.linked ? Date.now() : (JSON.parse(prev?.data || '{}').linkedAt || 0);
   await env.DB.prepare('INSERT INTO devices (dev, key, data, seen) VALUES (?, ?, ?, ?) ON CONFLICT(dev) DO UPDATE SET data = excluded.data, seen = excluded.seen WHERE devices.key = excluded.key').bind(m.dev, m.key, JSON.stringify(d), Date.now()).run();
@@ -305,7 +452,17 @@ async function adminApi(env, req, m) {
     const t = await env.DB.prepare('SELECT key FROM msgs WHERE id = ?').bind(+m.id).first();
     const body = clean(m.text, 3000).trim();
     if (!t || !body || !(await toUser(env, t.key, '💬👨‍💻 Murojaatingizga javob keldi!\n\n' + body))) return json({ error: 'Javob yuborilmadi' }, 400);
+    await addChat(env, t.key, 'a', body);
     await env.DB.prepare('UPDATE msgs SET reply = ? WHERE id = ?').bind(body, +m.id).run();
+  }
+  if (m.do === 'threads' || m.do === 'thread' || m.do === 'send') {
+    await chatInit(env);
+    if (m.do === 'send' && isKey(m.key) && clean(m.text, 3000).trim()) {
+      await addChat(env, m.key, 'a', clean(m.text, 3000).trim());
+      await toUser(env, m.key, '💬👨‍💻 Murojaatingizga javob keldi!\n\n' + clean(m.text, 3000));
+    }
+    if (m.do === 'threads') return json({ threads: await all('SELECT c.key, c.text, c.name, c.who, d.dev FROM chat c LEFT JOIN devices d ON d.key = c.key WHERE c.id IN (SELECT MAX(id) FROM chat GROUP BY key) ORDER BY c.id DESC') });
+    return json({ list: await chatList(env, String(m.key)) });
   }
   let note = '';
   await giftInit(env);
@@ -467,12 +624,15 @@ async function freeLimit(env, { dev, doc, use }) {
 const OLD = {
   async fetch(req, env) {
     const { pathname, origin, host } = new URL(req.url);
-    env = { ...env, HOST: host };
+    env = { ...env, HOST: host, ORIGIN: origin };
     // Nusxalashda qo‘shilib qolgan bo‘shliqlar tokenni buzmasin
     for (const n of ['BOT_TOKEN', 'USER_BOT_TOKEN', 'CHAT_ID']) if (env[n]) env[n] = String(env[n]).trim();
     try {
       if (req.method === 'GET' && pathname === '/admin') return new Response(ADMIN_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
+      if (req.method === 'GET' && pathname === '/pay') return new Response(PAY_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      if (req.method === 'GET' && pathname === '/chatfile') { const q = new URL(req.url).searchParams; return await chatFile(env, q.get('key'), q.get('id')); }
       if (req.method === 'GET' && pathname === '/card') return env.DB ? json(await getCard(env)) : json({});
+      if (req.method === 'GET' && pathname === '/video' && env.DB) return await videoFile(env, req, new URL(req.url).searchParams.get('n'));
       if (req.method === 'GET') return pathname === '/setup' ? await setup(env, origin) : text('Ishlayapti');
       if (req.method !== 'POST') return text('Method not allowed', 405);
       if (+req.headers.get('content-length') > MAX_BODY) return text('So‘rov juda katta', 413);
@@ -481,6 +641,7 @@ const OLD = {
       if (pathname === '/telegram') {
         if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secret(env)) return text('', 403);
         const u = await req.json();
+        if (await videoCommand(env, u.message)) return text('ok');
         if (await cardCommand(env, u.message)) return text('ok');
         if ((sameBot(env) || u.channel_post || u.message || u.callback_query?.data === 'apk') && await apk(env, u, env.BOT_TOKEN)) return text('ok');
         try { await button(env, u.callback_query); }
@@ -493,7 +654,7 @@ const OLD = {
       }
       if (pathname === '/userbot') {
         if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await secret(env)) return text('', 403);
-        if (env.USER_BOT_TOKEN) { const u = await req.json(); if (!(await apk(env, u))) await userBot(env, u.message); }
+        if (env.USER_BOT_TOKEN) { const u = await req.json(); if (!(await gate(env, u)) && !(await apk(env, u))) await userBot(env, u.message); }
         return text('ok');
       }
       const m = await req.json();
@@ -507,6 +668,7 @@ const OLD = {
       }
       if (pathname === '/notify') { await watchNotice(env, m); return json({ ok: true }); }
       if (pathname === '/remind') return json({ ok: await toUser(env, m.key, `⏰ ${clean(m.text, 200)}`) });
+      if (pathname === '/chat') return json({ list: isKey(m.key) ? await chatList(env, m.key) : [] });
       if (pathname === '/ticket') { await ticket(env, m); return json({ ok: true }); }
       if (pathname === '/order') {
         // Webhook uzilgan bo‘lsa, o‘zi qayta ulanadi
@@ -519,6 +681,7 @@ const OLD = {
         if (!/^[a-f0-9]{32}$/.test(String(m.id || ''))) return json({ status: 'none' });
         const o = await env.DB.prepare('SELECT status, code FROM orders WHERE id = ?').bind(String(m.id)).first(); return json(o || { status: 'none' });
       }
+      if (pathname === '/shot') { await errorShot(env, m); return json({ ok: true }); }
       if (pathname === '/report') { await report(env, m.data || m); return json({ ok: true }); }
       return text('Not found', 404);
     } catch (e) { return json({ error: clean(e.message || 'So‘rov noto‘g‘ri', 240) }, 400); }
@@ -599,7 +762,7 @@ return '<tr tabindex="0" data-a="user" data-v="'+e(u.dev)+'"><td class="first"><
 const table=a=>a.length?'<div class="tw"><table><thead><tr><th>Foydalanuvchi<th>Holat<th>Hozir nima qilyapti<th>Obuna<th>E’tibor</tr></thead><tbody>'+a.map(row).join('')+'</tbody></table></div>':list([]);
 const order=o=>box('<b>'+(PL[o.plan]||e(o.plan))+', '+money(SUM[o.plan]||0)+'</b> '+ST[o.status]+'<div class="m">Qurilma '+e(o.dev)+', '+T(o.created)+'</div>'+(o.status=='wait'?'<div class="bar">'+B('Tasdiqlash','ok',o.id,'pri')+B('Rad etish','no',o.id)+'</div>':''));
 const msg=m=>box('<b>'+e(KD[m.kind]||m.kind)+'</b> <span class="m">'+e(m.dev)+', '+T(m.created)+'</span><p>'+e(m.text)+'</p>'+(m.reply?'<p class="ok">Javob berilgan: '+e(m.reply)+'</p>':'')+'<div><textarea rows="2" placeholder="Javob yozing"></textarea>'+B('Javob yuborish','reply',m.id,'pri')+'</div>');
-const watch=w=>box('<b>'+e(w.from)+' — '+e(w.to)+'</b><div>'+e(w.date)+', poyezd '+e(w.train||'istalgan')+', '+w.n+' joy, '+(w.book?'avto-bron':'faqat xabar')+'</div><div class="m">'+(w.active?(w.live?'Kuzatilyapti':'Boshlanmoqda'):'To‘xtatilgan')+', '+w.total+' tekshiruv, '+w.err+' xato</div>');
+const watch=w=>box('<b>'+e(w.from)+' — '+e(w.to)+'</b><div>'+e(w.date)+', poyezd '+e(w.train||'istalgan')+', '+w.n+' joy, '+(w.book?'avto-bron':'faqat xabar')+'</div><div class="m">'+(w.active?(w.live?'Kuzatilyapti':'Boshlanmoqda'):'To‘xtatilgan')+', '+w.total+' tekshiruv, '+(+w.ok||0)+' yaxshi, '+w.err+' xato</div><div class="m">Vagon: '+e(w.cls||w.kind||'istalgan')+', o‘rin: '+e(w.berth=='low'?'pastki':w.berth?'tepa':'istalgan')+', narx: '+(w.max?money(w.max):'cheklanmagan')+', oraliq: '+(w.ref||15)+' s'+(w.auto?', o‘zi kiradi':'')+(w.split?', turli vagon':'')+(w.part?', alohida ham':'')+'<br>Yoqilgan: '+T(w.since||0)+', oxirgi tekshiruv: '+(w.lastAt?T(w.lastAt):'—')+'</div>');
 const ticket=t=>box('<b>'+e(t.route)+'</b><div>'+e(t.date)+', poyezd '+e(t.train)+', vagon '+e(t.car||'—')+', joy '+e(t.seats||'—')+'</div><div>'+e(t.price||'—')+' '+(t.paid?S('ok','To‘langan'):S('no','To‘lanmagan'))+'</div>');
 async function load(x){try{const r=await fetch('/admin/api',{method:'POST',headers:{'X-Admin':P},body:JSON.stringify(x||{})}),j=await r.json();if(!r.ok){alert(j.error);return}D=j;if(j.note)alert(j.note);$('login').hidden=true;$('app').hidden=false;draw();return true}catch(err){alert('Server javob bermadi. Qayta urinib ko‘ring.')}}
 const P_=[['Boshqaruv','Umumiy ko‘rinish','home'],
@@ -629,7 +792,7 @@ const sec=(t,a)=>'<section class="box"><h3>'+t+'</h3><dl>'+a.map(x=>'<dt>'+x[0]+
 const many=(t,a)=>'<section><h3>'+t+' ('+a.length+')</h3>'+list(a)+'</section>';
 $('dr').innerHTML='<div class="sheet"><header>'+av(u)+'<div><h2>'+e(name(u))+'</h2><div>'+(online(u)?'Onlayn':'Oflayn, '+ago(u.seen))+'</div></div>'+B('Yopish','close')+'</header><div class="cols">'
 +sec('Shaxsiy ma’lumotlar',[['Botdagi ismi',e(u.p.name||'—')],['Username',u.p.username?'<a href="https://t.me/'+e(u.p.username)+'" target="_blank" rel="noopener">@'+e(u.p.username)+'</a>':'—'],['Telegram ID',e(u.p.id||'—')],['Qurilma ID',e(u.dev)]])
-+sec('Ulanish holati',[['Eticket akkaunti',acc(u)],['Bot',botS(u)],['Kirish usuli',method(u)],['Telegram orqali',e(u.tg||'—')],['Oxirgi ulangan',T(u.linkedAt)],['Oxirgi faollik',T(u.seen)]])
++sec('Ulanish holati',[['Eticket akkaunti',acc(u)],['Bot',botS(u)],['Kirish usuli',method(u)],['Telegram orqali',e(u.tg||'—')],['Qayta kirishlar (sessiya tugagan)',+u.relog||0],['Ilova versiyasi',e(u.build||'—')],['Oxirgi bron bo‘lmagan sabab',e(u.lastWhy||'—')],['Oxirgi ulangan',T(u.linkedAt)],['Oxirgi faollik',T(u.seen)]])
 +sec('Obuna va limit',[['Tarif',PL[u.plan]||e(u.plan)],['Holati',sub(u)?S('ok','Faol'):'Obuna yo‘q'],['Limit',(+u.used||0)+' / '+(+u.seats||0)+' joy'],['Muddat',D_(u.until)],['Admin bergan',g?(PL[g.plan]||e(g.plan))+', '+T(g.created):'—']])
 +sec('Umumiy hisob',[['To‘lov holati',pay(u)],['Jami to‘lagan',money(paid(u))],['Chiptalar',u.tickets.length+' ta, '+u.tickets.filter(t=>t.paid).length+' to‘langan'],['Kuzatuvlar',W.filter(w=>w.active).length+' / '+W.length+' faol'],['Tekshiruvlar',W.reduce((s,w)=>s+(+w.total||0),0)+', xato '+W.reduce((s,w)=>s+(+w.err||0),0)]])
 +'</div><section class="box"><h3>Amallar</h3><div class="bar">'+B('Plus berish (7 kun)','grant','plus','pri')+B('Pro berish (30 kun)','grant','pro','pri')+B('Ro‘yxatdan o‘chirish','del','','no')+'</div><textarea id="dt" rows="3" placeholder="Botga xabar yozing"></textarea>'+B('Xabar yuborish','msg','','pri')+'</section><div class="cols">'
@@ -645,6 +808,15 @@ else if(a=='del'){if(confirm(sel+' o‘chirilsinmi? Ilova qayta ulansa, yana pay
 else if(a=='gift')load({do:'gift',plan:$('gp').value,uses:$('gu').value});
 else if(a=='cancel'){if(confirm('Kod bekor qilinsinmi?'))load({do:'cancel',code:v})}});
 document.addEventListener('keydown',ev=>{if(ev.key=='Enter'&&ev.target.dataset.a=='user')ev.target.click();if(ev.key=='Escape'&&D){sel='';drawer()}});
+const cb=document.createElement('button');cb.textContent='💬 Chat';cb.className='pri';cb.style.cssText='position:fixed;right:18px;bottom:18px;z-index:4';
+const cp=document.createElement('div');cp.className='box';cp.hidden=true;cp.style.cssText='position:fixed;inset:20px;z-index:5;margin:0;overflow:auto';document.body.append(cb,cp);
+let ck='';const api=async x=>(await fetch('/admin/api',{method:'POST',headers:{'X-Admin':P},body:JSON.stringify(x)})).json();
+async function chatShow(){if(cp.hidden||!D)return;const draft=$('ct')?.value||'';
+if(!ck){const j=await api({do:'threads'});cp.innerHTML='<button data-c="x">Yopish</button>'+(j.threads||[]).map(t=>'<button class="card" data-c="'+e(t.key)+'"><b>'+e(t.dev||'?')+'</b><div>'+(t.who=='u'?'':'Siz: ')+e(t.text||t.name)+'</div></button>').join('');return}
+const j=await api({do:'thread',key:ck});cp.innerHTML='<button data-c="back">‹ Orqaga</button>'+(j.list||[]).map(m=>'<div class="box"><b>'+(m.who=='a'?'Administrator':'Foydalanuvchi')+'</b><div>'+e(m.text)+'</div>'+(m.name?'<a target="_blank" href="/chatfile?key='+ck+'&id='+m.id+'">📎 '+e(m.name)+'</a>':'')+'</div>').join('')+'<textarea id="ct" rows="2"></textarea><button class="pri" data-c="send">Yuborish</button>';$('ct').value=draft}
+cb.onclick=()=>{cp.hidden=false;ck='';chatShow()};
+cp.onclick=async ev=>{const c=ev.target.closest('[data-c]')?.dataset.c;if(!c)return;if(c=='x'){cp.hidden=true;return}if(c=='send'){await api({do:'send',key:ck,text:$('ct').value});$('ct').value=''}else ck=c=='back'?'':c;chatShow()};
+setInterval(()=>{if(ck&&!$('ct')?.value)chatShow()},5000);
 $('q').oninput=draw;$('pw').onkeydown=x=>{if(x.key=='Enter'){P=$('pw').value;load()}};
 setInterval(()=>{if(D&&$('dr').hidden&&P_[tab][2]!='all'&&P_[tab][2]!='gift'&&P_[tab][2]!='open'&&P_[tab][2]!='msgs'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))if([...document.querySelectorAll('textarea')].every(t=>!t.value))load()},15000);
 </script>
