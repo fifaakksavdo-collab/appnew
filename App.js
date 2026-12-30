@@ -183,8 +183,10 @@ var finish = function(r, status){
   // Shuning uchun token o‘chirilmaydi: 15 soniyada ham tiklanmasa, sessiya tugagan deb ilovaga aytiladi
   var hits = JSON.parse(sessionStorage.getItem('urx_401') || '[]').filter(function(t){ return Date.now() - t < 30000 }).concat(Date.now());
   sessionStorage.setItem('urx_401', JSON.stringify(hits));
-  if (hits.length !== 3) return;
+  if (hits.length < 3 || window.__urx401) return;
+  window.__urx401 = true;
   setTimeout(function(){
+    window.__urx401 = false;
     if (!sessionStorage.getItem('urx_401')) return;
     sessionStorage.removeItem('urx_401');
     window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'needlogin' }));
@@ -492,29 +494,44 @@ if (location.hostname === 'eticket.uzrailpass.uz') {
   return;
 }
 if (!/(^|[.])hamkorbank[.]uz$/.test(location.hostname)) return;
-var card = all('input').filter(function(e){ return /karta raqam|номер карт|card number/i.test(e.placeholder || '') })[0];
-if (card && !d.sent && !window.__urxPaid) {
-  var m = text.match(/([0-9][0-9 \\u00a0]*)[.,][0-9]{2}\\s*so/i);
-  if (!m) return;
-  var sum = Number(m[1].replace(/[^0-9]/g, '')); if (sum !== d.price) return post('price:' + sum);
-  if (card.value.replace(/[^0-9]/g, '') !== d.card) { set(card, d.card); return }
-  var exp = all('input').filter(function(e){ return e !== card && /^(text|tel|number|password)$/.test(e.type) });
-  if (exp.length === 2) { if (exp[0].value !== d.mm) { set(exp[0], d.mm); return } if (exp[1].value !== d.yy) { set(exp[1], d.yy); return } }
-  else if (exp.length) return;
-  else if (!window.__urxWait) { window.__urxWait = Date.now(); return }
-  else if (Date.now() - window.__urxWait < 2500) return;
-  var pay = button(/^To.{0,2}lov$/i);
-  if (pay && exp.length === 2) { window.__urxPaid = true; post('sent'); pay.click() }
+var inputs = all('input').filter(function(e){ return /^(text|tel|number|password)$/.test(e.type) && !e.disabled });
+var hint = function(e){ return [e.placeholder, e.name, e.id, e.autocomplete, e.getAttribute('aria-label')].join(' ') };
+var isExp = function(e){ return /exp|muddat|срок|cc-|mm|yy|month|year|(^| )(oy|yil|oo|аа|мм|гг)/i.test(hint(e).replace(/cc-number/i, '')) };
+var isCode = function(e){ return /sms|смс|otp|one-time|code|kod|код/i.test(hint(e)) };
+var card = inputs.filter(function(e){ return /cc-number/i.test(e.autocomplete) || (/karta|карт|card|pan(number)?( |$)/i.test(hint(e)) && !isExp(e) && !isCode(e)) })[0];
+var payRe = /to.{0,2}lov|to.{0,2}lash|оплат|pay|davom|tasdiq|yubor|подтверд|продолж/i;
+var agree = function(){ var c = Array.from(document.querySelectorAll('input[type=checkbox]')).filter(function(e){ return !e.checked })[0]; if (c) c.click() };
+if (!d.sent) {
+  if (!card || window.__urxPaid) return;
+  var m = text.match(/([0-9][0-9 \\u00a0]*)(?:[.,][0-9]{2})?\\s*(?:so.{0,2}m|сум|uzs)/i);
+  if (m) { var sum = Number(m[1].replace(/[^0-9]/g, '')); if (sum !== d.price) return post('price:' + sum) }
+  else { window.__urxNoSum = window.__urxNoSum || Date.now(); if (Date.now() - window.__urxNoSum > 3000) post('site'); return }
+  var digits = function(e){ return e.value.replace(/[^0-9]/g, '') };
+  if (digits(card) !== d.card) { set(card, d.card); return }
+  var exp = inputs.filter(function(e){ return e !== card && !isCode(e) });
+  var named = exp.filter(isExp);
+  if (named.length) exp = named;
+  if (exp.length === 1) { if (digits(exp[0]) !== d.mm + d.yy) { set(exp[0], d.mm + '/' + d.yy); return } }
+  else if (exp.length === 2) { if (digits(exp[0]) !== d.mm) { set(exp[0], d.mm); return } if (digits(exp[1]) !== d.yy) { set(exp[1], d.yy); return } }
+  else return;
+  var pay = button(payRe);
+  if (!pay) return agree();
+  window.__urxPaid = true; post('sent'); pay.click();
   return;
 }
-if (card || !d.sent) return;
-var codes = all('input').filter(function(e){ return /^(text|tel|number|password)$/.test(e.type) });
-if (codes.length !== 1 || !(codes[0].autocomplete === 'one-time-code' || /sms|смс|kod|код/i.test(text))) return;
-if (!d.otp) return post(codes[0].maxLength >= 4 && codes[0].maxLength <= 8 ? 'otp' + codes[0].maxLength : 'otp');
+var codes = inputs.filter(function(e){ return e !== card && isCode(e) });
+var boxes = inputs.filter(function(e){ return e.maxLength === 1 });
+if (boxes.length >= 4) codes = boxes;
+if (!codes.length && !card && inputs.length === 1 && /sms|смс|kod|код/i.test(text)) codes = inputs;
+if (!codes.length) return;
+var len = boxes.length >= 4 ? boxes.length : codes[0].maxLength;
+if (!d.otp) { window.__urxOtp = null; return post(len >= 4 && len <= 8 ? 'otp' + len : 'otp') }
 if (window.__urxOtp === d.otp) return;
-var ok = button(/tasdiq|yubor|to.{0,2}lov|подтверд|оплат|davom/i);
-set(codes[0], d.otp);
-if (ok || button(/tasdiq|yubor|to.{0,2}lov|подтверд|оплат|davom/i)) { window.__urxOtp = d.otp; post('otpsent'); button(/tasdiq|yubor|to.{0,2}lov|подтверд|оплат|davom/i).click() }
+if (boxes.length >= 4) boxes.forEach(function(b, i){ if (b.value !== d.otp.charAt(i)) set(b, d.otp.charAt(i)) });
+else if (codes[0].value !== d.otp) set(codes[0], d.otp);
+var ok = button(payRe);
+if (!ok) { agree(); window.__urxNoBtn = (window.__urxNoBtn || 0) + 1; if (window.__urxNoBtn < 4) return }
+window.__urxNoBtn = 0; window.__urxOtp = d.otp; post('otpsent'); if (ok) ok.click();
 })(${JSON.stringify(d)}); true;`;
 
 const LOGO_UZCARD = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFoAAACECAYAAAAQnDxdAAAjkklEQVR4nO2dd3xUVdrHf885994pSUgCoYQOorigooQmoqGpqLjWiV10XcFVsbu6rutk7K4Fu4BYsKDMKDYsCAgRQVGDKE1agpSEhFSSqffe87x/zASDggjC6LvO9/MZEnLLOfd3n3PmOe05BADX3vDceZ8UlXlIs3OFEAAUYb9DTEQiHIqZWRlpG6+7qu+955574nKv1yt8Pp/a/+n9CDMTESG47Yfc08a8cW1JaVWfrJbubGZl2bam5eamfz/73WvHKAUCwOz3SCoI2Oy/71ose+9MRMIWmOSvTpDAIAAkQuhw+CyMf/5JbcKEd09/+NkvXt5SFZNMFsAHQOOdMsHQK+xjvPd/ehRv2ZJHHdqHAR8B4AOVZGFhITEzzj7/qZc//65meNCKAtVhgADYOjaX16TtlPqKXnERnOlDEKk6DvUhQIp9SJkBq+5kPPMPW/t2ecWF5XW2ZM2MEZF2AJ8XAEAEmNGgWRfKPnTiW18fD5z2jtfr1Xw+n3WgkkyUGO3Nj7YdBqfTJqkYEgKAggFRUx0Mxx+bARDQe2VchPr6D2EbZwARBVtI7K0NklCoa5AwY3eKSCgWEvEUJDNEMj4AS10jDoVMbX8q+kv4fD7AtqPQhGRmwQxBII1DYfTs2bH3pvWbjgCImVkAnvhFeto6OBwStiUgSADY248GWxFc6S2FiN/gANcXP4cZJEgc2OLzU4ioeYFlMCCAcMxyvRpY6AaAgoIAweOJf2cM/etqmFYlNCnAvG95JQDKtval4vnfgQFIoWrDJsJR7QQAqKxcQUTEDAhq16MCcC2CAAH0G76wif7UQjMASEKw0cS6kup+zCzatOkdt9x5XsGsCL2HzoM7DWDrN3lGSasj/6gIElKZYZRsqh4KIDMQKKhlZgJgExFzXfh9lC6+D/Xfu6BpDN43t+xPbdEAwIoJurBXlTZmFP5nej7AVFAQEETE7M3XKMu1Hjk9n4XbSVDK3td0UkIDII24PhjD3M/WnUeCOBAIxA8WzrcZIJz1zN1I71QPFZOA2Kcq5E8vdBzSWEVUZQOfuXD+N8cAAeXx+CURMfweQR2oCgPPvh1ZWQQ7aoP2vvZICQ3EPTdDqpItDdpTz31xi6b96ATGm+IeSadd9yQ6D/QjTehQdmxvxU4JnYCIpKXC6uPPNpw0YcK7fQOBAtvj8cf7Nzx+xR4lMf6Fy3Ho8V/AAQPKNvdG7D+919EEM0gYkrfVRbUPPil9nZn7EFE00SHF7PUyEW1n5pPw6Hnvo3TRYARjFnSHAKs9GmzKopuhFAQZbC/4suzgcf94foLTKVW/fpM1ACCfT7HXK4ioDte9NhxHnDENOVkarJCAYgt7aOWmhP4pQsjGaMj6oGjzuKuuevbM4uJxZl7eJB3YSewoXf70Bci74EK07/0DWrg0WGECKxuADQiOVys/Vi0poX8CM4OcUm7eVm0F3i955b93vTqyuHic6fH4DSAhNjPxHaaggttehW/OAPQ/50G0P2QLXE4JjSXsECEaVrBNBWXbANupOnoXsAIJp5Abqxq0KTPWv/vQA2+detMtZ8wF8jXm+TYRMYB4g4aoEsA/mfkevPSfU1BTWoBgbX/Yje3RWAuEAbhcMiX0blAKRA6oNZtrXI88u3jmTTe9Ou6JJy58iYjQ1H9OviKLmQmFQyUR1QOYBmjTmM2WKCnujS/nGpBiALLaNqSE/gWYSZADXFbX6PB/UDL1vAueG/TCc5feQURVACjuiJACEBc8UCBQEGAiqgGwIHGbuUCqjt4jrEDk1LGxssIKfLz2H4OHPfDFU4/NOjUtTWefjxQAkZ/v1QoLC4kKAjYB8Trc75fs90j25mvs96eqjl8DKyZy6FpQhezPlzYeVF4ZefcMz1OfHX9s19vHXTWqqKjIp4qKAACUn++VRAXs93vg8fgZHigg1WD51cQHWEhSuuQN26p4w4eNQ2bN+37ewGPuXTT6lMPeHH/lyPdbtcxYU1QUH/ssKAjsdH1K6L2EFYgMnRiWvS3Csui7ymOW/bD4mNdnfHf/oKH3ft6hdVpx0fwVb0x84mIMH9Kr0chO3wagPiX0PpAYPpQkiaGxqmmo55qaWgO6I1+TMp9sxw3Xej+Gpn3ANZWhas/ZR2xPCf0bYIDALEkKkC6Z2VYW2wwJsWbjVkAKgUYrx4whJyX0foCRGKkBdsxmIqcBKcF2zIZSFqeEPkAwMxTHh9MB/LlHwZNJSugkkRI6SaSEThIpoZNESugkkRI6SaSEThIpoZNESugkkRI6SaSEThIpoZNESugkkRI6SaSEThIpoZNESugkkRI6SaSEThIpoZNESugkkRI6SaSEThIpoZNESugkkRI6SaSEThIiJXUyYBaGof8Ooav+HDCDIQRspepERpaLSdKBDnfXLHUAAojFFEo31RAAzJ+fjIR7CWDPi+P3J8zM0DSEGqMbRYc26cJIptAAQISYbWPd6q0HKqjgDvx+vwCAebNfOa5zp7ZtEY3ZlKygXQyWmoGqyu3fi4x0V0QTyRM6MS8bNhjZORmtDnR6K1a0JgDYvKWqJZEuwSqJJsUQILjcblMUL17zjm2bAO1LAJt9hIiiloXuh7Q/i5mpqGjlAXv4+Yl66bUZS4L1wVg8xmgyS68AMjOdEBWby7fKHUE5k5e4aQHfLC1TiQXsBximnge3GxKxTEBQ8nRWgK4LdO+Ro4uL/jbCmZOZTrBsJMumiUCIRWFaVk9mzgICivcxntyeiJcW4qrqaN9ojONhM5MHaaSgotFFYuTwv1SBzAaAkKyamkACbKG2wToYkfocAFxYuP9LVPzlBRQzt9i6reEgjkVBSWo5JB6GSCkuKlr1uchp335laWn1SjhcpJgPaMDsJpRiwJB2ycYGnvjiV4Pj+Zq/3wVIvDxevayka2VN9CDAAnFyLJqIANNG21bpdMM1I13C0AlHH9VRILZP4dz2HSlUfcSmN2YsORwAz5z52n5Pvbx8sgRAr89YMqK0PMQwNFPtY9DcvYWZFQyDtm2rLT3t+CNXCCGALt3aNEKppNXRACAI0owGUdcYLWBmV3HxZIt5/1Yfk3PLbEMXPHveqhENoQiRTN5yPyYwIOGQ+lbKzKwW0RjDYdBnLqcDbCfPx2RAQMLaUqs6T5z48aUAuLDQ++vj6O8Bj8cj4fPx3I+Ke2+t5+OZYwpJ7EQTREDUxPD8HgYzk2AGju3ftaxVdjpg2Unz8ZgB0oXYuq0e789aeZXbbcDnw37zPiore5EQ4KnTi2/bWBEyoAu1v0vML6GUYsPhgMulL9IksQCAQ3vmLG/hVDYU9j6O/W+AGQKGreZ9Vd5rzJinzgR8aujQwt9s1V6vVysq8lnvTf+s35xFGwtMM6SIxH4rLXuCAMCy0TIrHUce2nalrRJFadCQPkuysox6xHfRSGo4eCEFBcMhtXRt3avMW7sXFfksr3fePq9R93pZ+Hw+ZuaMB6csfnpDeYMmHBofKD99VxCBYUG2TAcPPrrrSiARDwhApGWatkA6XFCK9zlG8r6gFIhcGn+xtMw5/MSXX2XmFj7fMCuRr73C652n+XyknA5hX33N1Ne/XlXTnwzbZuakWTOAhEkLapVtVPcd0KsYAERR0XwQkaqrC73Bcc/j99hYQUJX9sLvqgeNHPXIBxzc1DERMkd4PH7p9fJuv8S8Xq/w+/0SyNd8vmEWM6dd+vcX337u9W9Pbow22BBSJnfHBkAptoXDiXSn/AhAOC9vrE4ej18GAgX2pOfn9L3zwaIvt1TVEhmaSJK7+SPxPX1sESWZ37dDzXGDu17+wAPnzohEmhcwj8zLyxYAUFycy8CPe7foOjDxydkjX57x7T1fragZELSCNkkh93Wzid8GK50NkXdw+l+/+NT7Xj7ytR3Wy8zO/BMeXPVp8Zau5CZm9TuNuxArRCGy3Q70PSTn07PP6jvjggt6fZyRkbtaClLNHdCMDAe2b490Ckz/YuT0N746e9GSzSdvbVRgEbNISu33EJkI4IjFh3RuHfO/cEG/I4/ssZyZBQFxn3PGmwH7mhteeeWpacvOjyGigL3YG2r/Z5bZVoCtUdvsDOS2kpEOHbM2by2vm2k2hmuV0ECknN27tzt1a0VDp7JqM3NTZQMgYoBGCvz7xSEhAcVhiNOGdV/xdmD84YmaOB6BxuPxIxAg9O/bbmrHOSUXlGwJgQyJ36XUIR7LmYQAS7Yr6mpQUQXn0jXVPcjpvE6DAMiCAmPZhvUA24CEDUOCWCR2Lvr9YEupzKxMceThuW8LQdxUNQsAKCggG/CK884bUeQgcymgSwBJ9T5+lmEAYJakSSlckoWLFHPEMjlsmnbYtFXYIheUcEsmQ0owJP/Ow8xEYNiQ2W7VcOop3Z5iBnr1WsFAsyZpfj4EEcUG9+083WE4wMnqfdkDDEAxSCkIgDQAOgh6fAMECKVAf4ycAgzYIANdWrs/GjigfzngkU1bCO4QeujQeGjHJx8aPb13l4wworYQIhmjH/8bEBEQs6l9KzddfE6/F2zF8Ps9O47vENrn8ymPxyMzWueW9uvT7j3d4RacpP7p/wmIFZQUg/rkbPrb2BOKANA555yzo/rd6YujVy8/WxbonFOPuC0nQ4Y5ZotkN8n/v8KWQrrbQYf3zL2JiEIej180dy93EtrnI+Xx+MXxo/utPyn/oHcNw01IcpP8/yNEsMGG6N7GVXTnnR5/fr5XCwQKdtLtZ65Qr14rWCnQU4+fcmvPLi22cwwkRMqqdwcRgWMKHXPScNPVx9zPDOzYQa4ZPxM6Xlf7hcuVu2Hk0Z3vznC7pbJsOzU9b3ewLViTRx/Z9u3LLj/+I6/XK35qzcBuRhwCAY/Kz/dqjzx04aPD+rX5TihDI/p9/eo/IkJAcUihzyEtGx/3nTDOtLy7bSztpiuSeOhQVkSkli35/u9rx74xZ9W6rS6Rrgulktev+0eGCFBRS7XPbaNdeenAq3N79Kj0ePzS5/u5NQO/MIbm85Hyer3a4X0P/er0/I6Xd+3YTlcR0yaR0pkIgGLLrbm1EQNaPX7llSdObWpq7/aaPd107NhJ+tSpV5lj/zHlsZfeXntNfbjRJI30P0prLOkQAawsRDXt9KFd5n0487rh0ehZktn/i9Pbfq15CimgRo1++PGib2rGN8a2W6RJ7c8mNhGBlW1JS9dOGdZt7TvTrxpMVFjj9cadiF+69lf1dDEz2ypf+2jmjdfk9Ux/PN3I0NhU5p+piS5EXGRdObWTRx6y/p3p548koqpfIzLwK4WOF4ki+8yz/HLh/H9de/7J3R9vm5mtq2AMJP73m+lCEKuIaTltQ/OMOqTo3WljjyNqudHv98tfIzKwl92K8b39CqXDuMu6fOzUcR8uWP/E+rJ6HdKOVyXJnOOdBIgITGyjwZQ9unfEwMOyHn/lpStuICI7Ptr+6/cK30cXwiOBgP3OrC+GT3h44RNfrdjWKxhuZLg0RaDfaZxu/0EAmGAjZpFgQ+T1bFV/xSUD7rhq/KjHIxEbzCwSWzft1T33Ea8G+CxmNsZdPdX3+Vebbl1eUgdGVMGhMQEimTOD9gfxWQJQbCqG0mW3dpkYOqj9e88/dsZV5G61CYBIzLHaa0v6DcM+PsvrZUFEsclPXfKvZ/578uARR7WffnDHtgIxKdm0CQRbEP7QLRxCYmSEYLOtFIdJtMtoIY/s0uKTW68eeOK0l8f+ldytNnm9Xg2A2heRm9L5zXn1ePwiECiw3W4Nr78y76Q3Zq69Yd6CdceV1ZuGbUcACQu6RgQW4H3M6X6EADDAJMBsKgUbGoSBNmkSx/TttGzYkK733Xzrqa9FowwAxMz4rUtA9puxJb4cGAA7HAIPPTTr8A8/XDamPmZdVroplFVWvR0QNgC2oQmQABETMXNShBdEAIGVYhWfoiwlIgrZ2S2Q21JGunfKem/gEe0nPvDwhZ80NsaAZga0P9Lf76Xa7/fLgoIChR3jq8GOkyd/fs7sOd+PWLqyPC9oUZvKhhjsSBSADejChhCKBAQIBBUfAmfwjoUee3oR1OwXAsUXUhIYIOa4sARLabABcrqR7TYAK1Q5JK/LtqMHdJpx/lmHTT2o1yHrrcR0nD01p/eFA1Z9er1e4fP1JiCeYadTIBy2W0146J1hK9ZXnVNWvj2vrCLUZUt1VIQiNkLRKGDbgCGBaERBCka8XyW+Ue6OvXKbspx4EfFNSeMHGIBlA7ohkfAJHIYTaU4NbTM1dMhNr2+V6fikW8ec904c0va9v14wqqqhIZq4n0d6PB7sb4GbOODfU8xMhYXzpc83TAFQzf6evqVkW/uPi1ac8P5737TYvG17T6crbdCqknK9TducbnW1JmKWCYsZMYsRsxUss0nZeNaFRnBIgqEJaIKgCYGsnHRsr62paJedUZ+ZQaWhuuinF194dDTvyI5zBxzTuyyxR+wO8vO92tChUL+24bGvJNUhYGYqKAiIQGAFNZ83BwAOA5CajmAwZixeuPyYRYvW6hvWV3DXv3Q8Tkq959aKetTURGHFTChmGIaBtCwDuTluuJ2yatOGynm6JutGntKPjjvmL8Uup1YtBBAK/9RA45br93uStMYxzu/mecUtvZCAoWLmzNeouHiywv6ftEN5eWO10aPPY2CoKiwEJ1PcnTLyeyS6B6hpoXwgAFRWrtiRx6Id/wDIB/KbXdQ0TufxeODxIKnWmiJFihQpUqRIkeJPB/10oeOu/M9fOufXLpTck18bHyZr+k8iJM6v9IV3lYdfvpb3OHn9l67f0zP/IX14j8cvsZsBiPx8r5bMFa/7K+1dXsvMrZi5beKT89OLmNlIHGuT+JnV7JjW7No9feRP7kvx4TDA4SAwc9sjjvC2Ac5o8+ij77Rl5oydz90txMyuZnlsw8xp+IVW70/Ob57Hpv+7d5e238+y2XltdnFts+f8cS6edtk/nl+/YuUWgyCpfdv0YHFxSV5eXvcfJk36Wh83rp/5wayv81+Y+s27mzZvjWqODIcZDb5HhAJmYMoL8694PfDtg8Fg0GKQtku7VGylp6Vr5599mA/A/fFlxMOsRPGyXn216Ky33/9+7MD8u49dW1EPys7FQ08v4o/nlNbcURh40ec9+x4iisSrlp2LpNfrFffcfac669zHZmytig1VyjIFhN6tU8a3Lpc+KBw2E4MpccaOnaRPnjzOfOjRmbd8NHvDLY2N2y0Iis8/VPEKxe3SOdPlLv/Xv/wv3nuv52kiqmnql/H5fCo9fXHuaWd98X15xXZJUnCzcVFukeFip8NY7fXOmD/+sn4P53TuvKWpb1tb+0N95uKvtgBSonuXlrrLpWU0f5jg9rBc+N1WZ3npFglnuo5I0CkSud9WFXbOXbLFQKRR7MgwQECzCXq2rZyZWeLcMw/rEv/DNgF4BXOh4/yLnym8/b55/yytaABUFNClgsugzXUhbF64vuOiZdtu/2LJ5pHMwbOJaEtzsZsmFL497dOBVxR+dMLWsloBh3TCVFi+1t3vmmsmHf7AA39b5vF4ZCAQ2KmzqryqMXPu0jIngnUKoik+2475KQSWBy1YUnHXxi31Bcw8pLCwsLF3797xsVsRpSXLK9I2b6kHHAnLYqUS5k/QHEct+LrsqLc/XnXJbbdNve3eewsm5ufP0zTDIBZpOkNKcjk1Sym1U7+sEJLT3BqLNMMmp64p4bQRjh+TGhktM7JFSAoDQsZHOZWCyWEgPouJoDRbN3RRH4xWAcDKlQAJn7r2uu6PzlpQMbamodqCS2PEdN1tOIUghTAYNsJWXazR/nhRdNAZBS9OZ+YRhYWFZnMLlZIwa1HJVbUhJUSW0xQETQF2oy21Zd/XjAcwNhCo/FkVouvSSk/TOQRDsSCSSidNGALEMJUFRTGuCdeagY+twyNnT7jszTd9Ezwer4FE76LbpVsiTZfkEGybLBzSLYgAU1mwYyFst4Kxb1c3ZlfWxp65/sZXzAkPD3tOY0Z83S8xqd1MD1CKSSlFpJhYqcQ5XpGVpn16VA/XveEQFAS0WNS2W7d0Or5bW33NlrqwLgxSKspa905aSecsYyLgkYFAgfnq1I9PvPWBRWNrGqpjwqVpiAkxLC933cA+Habldsiq/XRxaf9vltWcv27jVimIUFFtHjNv3pLRPp/vTb/fLz0ejyIim5lbDhx+3+nRUBDCLTUrbClyahpHglzXkHlJuK7uv66srHU/nezCzKQUk7JZOYSh9T80a44Q8hsBhZr6cM/VW+zRpkEyFg6p8rrYtcz8NBHFdtKDmRBVOPKglrXtW2dMrNseRk4rV5fKGuvM4pUVTpVm2+VV9eKNmSseevPlD2btU1yMhGskxo07/jMAnzX9PT0N6HPhcy/N+7pck4ZQdjCmDuvZUX/gX0OuGHXasVvy873OoiJEprxcfMnmmhDIqYFMTZx4dPvP33/7+pFEFAIApwO4+bZA+YwZ6vpDDs4O/G3MgCdbDOMvAKCgoMBOeCr2P298+aQ1pQ0ZMIStLIhundrKDRXVgC7s738I608/u8DDzPePGzdZotnoDpD4pmS23LrbOLRL5rNTXrjaDwBZGRq6dP/X9jVl29Mhiepqgy7sGDjf6QYMG9SpXWbl3I+uuy0UBnQNKFtT0vPoU6ZMWVcVPoYMNitDnPXRwvJ//qblvF4vi7y8SbrH87CLCBh/9auFHxSVXRRhE7ZpISe7lZ7fv/WNJ59x7OxJk77Wi4p8EWZO31zZ0J9VDBxT1K1DluW98YQ7iSg0ZswLTq93nhaJQtzl9dz0wD3DD37v7WvOOfXUQQv6UT+zKd1AoEA5HQLfrCy/si4YBQTIrRGNv+CID1qlOwGCqKkPIjBz6Rkup+TJk8ftOtisIC0UDiKzZealb7656K7p0z+96+JLp7xUXhVKEwYxLKXS0lzNx89+RjRmacEQ6/n5Xq1L1/GO1t27rx47pu8zOVkZxMwUbQxyKGpd+JuE9vlI3XJLtgoEbgy/F1gwMjBr7R3lFVst6ZBKUw55/NEdZj/5+GWPK+WRY8fm2QCwac2aTJfT6ArbAqSu29Hg5iHDj/iImWnq1EujPt8wC4Dyer1i9OhjSyzLq8XjccTxxH/n117/5PD15aH+gGVDSZEusfb6G/96but0oxS2ENBsa0N5pM9TD787EAAnSsEOEsqJKGJ46f3Vo26+Z/7tt9z/6e1T3l59UYNlCcVsa3qa6NEle65haNG8vEn6rt8VOCPDYRYV+ayj7j3W8npZDB/Z5/sWLpiwWQcUKuoi2YKbTZQTAGKxH33HeF1m0041d7N3Gx8DLGCu39zK9+TC59dtrCWZocMOQevVNXPdtFfGnhafEOjfYRWdOrZkqYlEMVYAwYiZtrOwsJC8Xu+OdH8cLPVZBQUBoMkvDsSPz5n/w7XlVVEdurCEIlxwZp+VAFqPGNxtvhAaIMiuabSN79ZW3Sx+YZUCSYltlXVmScnm6IbNlWbIDNkkocjU9MO7u1dff3neraZp0+jRZbu16oaGKDEzjaztLny+QkQawkIpFiAwmOE0NAiHwyAoBggcsZRolUFERDxnTpFGRGzblmnFfoyJ53QkMp1XTkSFUtdJDTrpxYe/XlndSbjJsoO27NExm28YN/gyIgoDccuPt689Eu6c6sptDYuhOxhsxaLK0f7lqXMu9fl8yucrl8BYnYh45rzF7R57bPY9HKk/RIiAHdefKTEdoEXx0s1nRkJBkCCDycacRRtPGXrSg+sXfL3xYoYJEmTEIkEsKt58om2r1oFAgV2bm/0zxdm20Tk3W2/XPscBAY0kEcUEjRrSrXjJrMuOHZA/YFPCAHY5Ss7McLk0JiIeN66fKcinXvZ/NbqyzpSQZJLuQKt0fblo4ZKbIDUmnezy6oh230PzxjGz/tZbN4aZ2Tl7bsnfKqsamBwa2LT5hIFdAQA96h0C8FnX3/iad11lbAwoZrIFym6RZt9web+7xlw2/DNmdidals64RfciIooOHdRjiUY6QQqUVW/HPQ/Ov+2qsZP6ulzPmVJONpm57ZNPffn8XRM+u23IKROLL7jomcJp0+a0bYogduWVU0asKN2eBYewwUyswVq2toKKPi+1vl1TCdbIAjPBEPbKTcH0Sy5/7gQAqNwQ3FFVJmaM2C7pwiVn/mXynTcMua9legbBUoqJaVt1XUtk5IYAjywsLNy1NTPDMDQKhy0HM6czh7tee91LV3/y5ZY7QpFGRYB0uw1qlWk8rXXKcT+fnp7ubYw1qpCK4LUPV41fe9KDw8dc9uzWwSMe6LhsdVXPKJvMNlOW20ED8jq9/e47wLp1T0SnTpl99L8fnn9Hde12W7g0TZmKpLBjk14pPmnytG/OBUGRYtvhcGvjr5868YkJYx71wiuuuOevz26omDZ24eJSp9ZC2Ku3Nnas+6Sk+Ljh9y9q26ZFOG/I3UesKKlvHUUsVvV5ZXp9767ecwscC4uKfLMNnbB8TdXfGyM2kSHAps1gh6a5XDt8A8uywRQFaQLBYBTrN1Rf43brrzYu/9z+iVDK4XBi+feVX9551/nPDRl+X/5n34UHw2HHlq5p6Hbd9S9NlfKNswsKCmSvXr12FptBMIiLV1V0Hjj0vm+iltJYcae1G7c7w7EoyKmZ3ABj0KCW6x9+eMwL4qFHTn+iT/f07xHVNQgy682wNbe4rPdzb60a8fmyrT0b2bQYbAvTME4+rmPpv/9z1psej0cCQFmteVxViEEOaSlmJp1UVSimf1tS13/p2qpDlq6pOvSbtdt6f7Wqtmd9TfhgAFg8qkbP7Zy7/OD2xukd22WaVoQkHGRWNIbtWV+VD37p/TUjlqypah2FFYVFess2mTi4i7z8lFOOnQ0Aq1eWHN0YpROhIhbZCq3S3XRkt/QJaSJ6Y4aI/DNNRG/s0Va/J9tpMNmKiEyrZrvVb+6sr4YUF09OeC6kiKBIkGJWKivDnQl45JV/H/yf7u0zGSakZYftd2aXnDXpqZn94i3Loc0cB1IEKKELVVYX1r5cUfmXb9dUHfzd6q2OsBWNQYBFRBpDB3Zu/PcNJ4whooggyqz+983Djx/av8PybD1dBxsamiLlEIFsXWspndrooV2+vMc36hQiamjXbogGAJJAZAvBMeWASYJjJGALAnG8FS4IEIAQgEq0cLdtiyqPxy9ffHH8rOsuPerUQb3brc4gXQeaQt4wQBIO1h3d2mZbo4/reOVbb9w0ZdSoxxxEwF0PzL582Zp6wUJqKiRk3qGtS0pX3X1D/aZHHqndOOHB+k2PPLJlzT23H9SxxTcqogsmoa0sbRDPv1Z8/Y4OIqXctikER+0024SIhqMAAvZFF+V/MvjInNegNCmc0t5QXo/p76+ZxMxi5cptDACWZQmloHOMhIpBQgmCjD+n5k6jrLQMo0Oay77g9F7zX5ty9ojhJx610O/3S83r9YqTTx60mZn73XDDy+eUV4fP37q1oW0wGOaMdDd17JS1JTtNTHn00UveISKOd7DABK5FTpu0L68d0+fbcDS6+7ifrGxXWgvZPte96pWXgNGjc9nnK7A9Ho+86dazZzFznysun3hqg62PLdtU1zoYCnObtpnUvk36guOGdJ54ySUjV3o8fun3e2Kadh1a57SIXPu3o761rJjpcqXpB3fPnPbx+yb1GPWYse6jGrtLPrQfinyxMRcd/cywHxqutmJBU+oO3alxbaJq5u6dc764bsyRQ0KhYMztTjNaZcuSV18DbJvpjisX/2PhkrLRpRUN6WSQuXRVbd//3v/W+ECg4DEA5Gid23juWYd9HgyabiHAipmYmZ1OJ61dvfnzdi0zVp584hHzCi48evlLU2x4PH5ZUJCYz9e8K9DQ492WTT/1Zt6j1/vzJbhOh4DTKX/x43KKXQbybX6/5uk5Hc2T2TlNXRdwuSScjvjPxNvcpf/W/Dz5k1BcTmdTvn/Mm8fjl1ISbrz5lbszu/2HkXtNCK2vN7se/p81zBXpiRcFwyC4dnrGeBpiZ3VoV3oBzJSInijw49xNQiLIH3bRv5t4QXvz2QVMzTr/m53rkbvO6M733M05TS9xN+nvMt9NzyOYOfPYkf9dT61uZtHhRnZ2uIPPvfCpV5lZ7kajZnmep+0uTyma0dSCvPjip09q1emW1zLaXf2KI2PsKyee+vC75eW13YBdl+w98X+e5MpDuKEMegAAAABJRU5ErkJggg==';
@@ -666,8 +683,10 @@ export default function App() {
     if (!d) return;
     if (step.startsWith('price:')) { const real = +step.slice(6), slot = payData.current?.slot; prices.current[slot] = real; toUi({ type: 'price', slot, price: real }); paySite(); Alert.alert('Aniq summa: ' + real.toLocaleString('ru-RU') + ' so‘m', 'Bank sahifasidagi summa boshqacha ekan. To‘lov bosilmadi. Summani tekshirib, o‘zingiz davom eting yoki qayta urinib ko‘ring.'); }
     if (step === 'sent') { d.sent = true; d.at = Date.now(); delete d.card; delete d.mm; delete d.yy; stage('check'); }
-    if (/^otp\d?$/.test(step) && d.wait !== 'otp') { d.wait = 'otp'; delete d.otp; setOtpLen(+step.slice(3) || 6); stage('otp'); }
-    if (step === 'otpsent') { delete d.otp; d.wait = ''; d.at = Date.now(); stage('check'); }
+    if (step === 'site') { paySite(); Alert.alert('To‘lov', 'Bank sahifasi boshqacha ko‘rinishda. Kartani sahifaning o‘zida kiriting.'); return; }
+    // Kod yuborilgach sahifa o‘tguncha maydon qayta so‘ralmaydi
+    if (/^otp\d?$/.test(step) && d.wait !== 'otp' && Date.now() - (d.otpAt || 0) > 6000) { d.wait = 'otp'; delete d.otp; setOtpLen(+step.slice(3) || 6); stage('otp'); }
+    if (step === 'otpsent') { delete d.otp; d.wait = ''; d.at = d.otpAt = Date.now(); stage('check'); }
     if (step === 'back' && d.sent) { paySite(); Alert.alert('To‘lov', 'Natijani saytda tekshiring.'); }
   };
   const app = useRef(null);
@@ -764,6 +783,7 @@ export default function App() {
       if (n++ % 5 === 0) {
         app.current?.injectJavaScript('window.holdTick && holdTick(); true;');
         pumpRef.current();
+        probeRef.current();
         remindTick();
         bgStatus();
       }
@@ -954,21 +974,38 @@ export default function App() {
     })(); true;`));
     toUi({ type: 'state', login: false, text: '' });
   };
-  // Sessiya tugadi: saqlangan login va parol bilan bir marta avtomatik qayta kiriladi
+  // Sessiya tugadi: saqlangan login va parol bilan avtomatik qayta kiriladi
   const autoAt = useRef(0);
   const autoPending = useRef(0);
+  const tries = useRef(0);
+  const retryT = useRef(null);
+  const stopRetry = () => { clearTimeout(retryT.current); retryT.current = null; };
+  // Avtomatik kirish 3 martagacha uriniladi: 2,5 s, 30 s va 2 daqiqadan keyin
+  const autoRelogin = () => {
+    if (retryT.current) return true;
+    if (tries.current >= 3) return false;
+    const delay = [2500, 30000, 120000][tries.current++];
+    autoAt.current = Date.now();
+    retryT.current = setTimeout(() => { retryT.current = null; autoPending.current = Date.now(); login(); }, delay);
+    return true;
+  };
+  const autoFail = () => {
+    autoPending.current = 0; gone.current = true; signing.current = 0;
+    if (!autoRelogin()) notify('Avtomatik kirish o‘tmadi. Profilda qayta kiring');
+  };
   const expire = why => {
     if (gone.current || Date.now() < signing.current) return;
-    // Ketma-ket qayta-qayta urinmaslik uchun: daqiqada ko‘pi bilan bir marta
-    if (why !== 'risk' && Date.now() - autoAt.current > 60000) {
-      autoAt.current = Date.now();
+    if (why !== 'risk') {
+      // Oxirgi urinishdan 10 daqiqa o‘tgan bo‘lsa, urinishlar qaytadan sanaladi
+      if (Date.now() - autoAt.current > 600000) tries.current = 0;
       halt(CLEAR);
       SecureStore.getItemAsync('eticket').then(raw => {
-        if (raw) { autoPending.current = Date.now(); setTimeout(() => login(), 2500); }
-        else { const t = 'Akkaunt sessiyasi tugadi. Profilda qayta kiring, kuzatuv o‘zi davom etadi'; notify(t); toUi({ type: 'err', text: t }); }
+        if (raw && autoRelogin()) { notify('Akkaunt sessiyasi tugadi, qayta kirilmoqda'); return; }
+        const t = 'Akkaunt sessiyasi tugadi. Profilda qayta kiring, kuzatuv o‘zi davom etadi'; notify(t); toUi({ type: 'err', text: t });
       }).catch(() => {});
       return;
     }
+    stopRetry();
     halt();
     const text = why === 'risk' ? 'Sayt robot tekshiruvini so‘radi, kuzatuv to‘xtatildi. Birozdan keyin Profilda “Qo‘lda kirish”ni bosing'
       : 'Akkaunt sessiyasi tugadi, kuzatuv to‘xtab turibdi. Profilda qayta kiring, kuzatuv o‘zi davom etadi';
@@ -985,6 +1022,7 @@ export default function App() {
   };
   const signOut = () => {
     gone.current = true; dropSess();
+    stopRetry(); tries.current = 0; autoPending.current = 0;
     setWipe(n => n + 1);
     setTimeout(() => halt(CLEAR), 400);
   };
@@ -1136,6 +1174,7 @@ export default function App() {
       if (++k > 20) {
         clearInterval(loginTimer.current); gone.current = true;
         toUi({ type: 'auth', result: 'noform' });
+        if (autoPending.current) autoFail();
         return;
       }
       webs.current[slot]?.injectJavaScript(`(function(){
@@ -1168,8 +1207,26 @@ export default function App() {
   };
   const pumpRef = useRef(pump);
   pumpRef.current = pump;
+  // Sessiya tugaganini ilova ochilishini kutmasdan bilish uchun: har 10 daqiqada bo‘sh oynada
+  // kabinet sahifasi ochiladi. Sessiya tugagan bo‘lsa, sayt kirish formasini chiqaradi
+  const probeAt = useRef(0);
+  const probe = () => {
+    if (gone.current || !lastOk.current || manualRef.current || payData.current || Date.now() < signing.current) return;
+    if (Date.now() - probeAt.current < 600000) return;
+    const slot = [4, 3, 2, 1, 0].find(i => !active.current[i] && i !== syncSlot.current && !(siteOpen.current && shown.current === i));
+    if (slot === undefined) return;
+    probeAt.current = Date.now();
+    loadedAt.current[slot] = Date.now(); retry.current[slot] = false;
+    webs.current[slot]?.injectJavaScript(`if (location.hostname === 'eticket.uzrailpass.uz' && !/pay/i.test(location.pathname)) location.href = '/uz/cabinet/passengers'; true;`);
+    setTimeout(() => {
+      if (slot === syncSlot.current) return;
+      webs.current[slot]?.injectJavaScript(`if (location.pathname.indexOf('/cabinet/passengers') >= 0) location.href = '/uz/home'; true;`);
+    }, 25000);
+  };
+  const probeRef = useRef(probe);
+  probeRef.current = probe;
   useEffect(() => {
-    const t = setInterval(() => { pumpRef.current(); remindTick(); }, 500);
+    const t = setInterval(() => { pumpRef.current(); probeRef.current(); remindTick(); }, 500);
     return () => clearInterval(t);
   }, []);
 
@@ -1344,7 +1401,7 @@ export default function App() {
     if (m.type === 'state' && !m.login && restore(slot)) return;
     if (m.type === 'state' || m.type === 'needlogin') {
       if (m.login) {
-        lastOk.current = Date.now();
+        lastOk.current = Date.now(); stopRetry();
         const first = !okSlots.current.some(Boolean);
         okSlots.current[slot] = true; retry.current[slot] = false;
         commitTg();
@@ -1386,14 +1443,15 @@ export default function App() {
     if (m.type === 'auth') {
       if (manualRef.current) return;
       toUi(m);
-      if (autoPending.current) {
-        if (m.result === 'ok' && Date.now() - autoPending.current < 180000) toUi({ type: 'autologin', at: Date.now() });
-        autoPending.current = 0;
-      }
-      // Muvaffaqiyatsiz bo‘lsa qayta urinilmaydi: foydalanuvchi "Qo‘lda kirish"ni ochadi
-      if (m.result !== 'ok') {
+      const auto = autoPending.current;
+      autoPending.current = 0;
+      if (m.result === 'ok') {
+        stopRetry();
+        if (auto && Date.now() - auto < 180000) { toUi({ type: 'autologin', at: Date.now() }); notify('Akkauntga qayta kirildi, kuzatuv davom etyapti'); }
+      } else {
         clearInterval(loginTimer.current); gone.current = true; signing.current = 0;
-        if (Date.now() - autoAt.current < 90000) notify('Avtomatik kirish o‘tmadi. Profilda qayta kiring');
+        // Faqat avtomatik urinish takrorlanadi; qo‘lda bosilgani takrorlanmaydi
+        if (auto) autoFail();
       }
       if (m.result === 'ok') {
         lastOk.current = Date.now();

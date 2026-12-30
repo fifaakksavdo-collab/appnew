@@ -213,7 +213,7 @@ function GM_setValue(k, v) {
     // Bekor qilish tasdiqlandi: sayt ko‘rinib turmasin, darhol ilovaga qaytamiz
     if (cancelT && /^(ha($|[ ,])|да($|[ ,])|yes|tasdiq|подтверд)/i.test(t)) {
       clearInterval(cancelT); cancelT = null;
-      sessionStorage.removeItem('urx_paying'); send({ type: 'paycancel' }); return;
+      sessionStorage.removeItem('urx_paying'); sessionStorage.removeItem('urx_payat'); send({ type: 'paycancel' }); return;
     }
     if (cancelT && /^(yo.?q|нет|no|yopish|закрыть|orqaga|назад)/i.test(t)) { clearInterval(cancelT); cancelT = null; return; }
     if (cancelT || !/bekor qil|отмен|cancel/i.test(t)) return;
@@ -223,7 +223,7 @@ function GM_setValue(k, v) {
       quiet = open ? 0 : quiet + 1;
       if (quiet < 3) return;
       clearInterval(cancelT); cancelT = null;
-      sessionStorage.removeItem('urx_paying');
+      sessionStorage.removeItem('urx_paying'); sessionStorage.removeItem('urx_payat');
       send({ type: 'paycancel' });
     }, 250);
   }, true);
@@ -1408,16 +1408,23 @@ function syncRun(list) {
   function apiPlaces(carNum) {
     var d = stored('urx_det');
     if (!d || !carNum || SEATED.indexOf(cfg.cls) >= 0) return null;
-    var out = null;
-    d.groups.forEach(function (g) {
-      g.cars.forEach(function (c) {
-        if (c.n !== carNum) return;
-        var ok = apiOk(g.type) && !(cfg.max && g.tariff > cfg.max);
+    // Bir vagon bir nechta tarif/guruhda kelishi mumkin. Oxirgi guruh avvalgi
+    // guruhdagi yagona bo‘sh joyni o‘chirib yubormasligi uchun joylarni birlashtiramiz.
+    var matched = false, out = [];
+    (d.groups || []).forEach(function (g) {
+      (g.cars || []).forEach(function (c) {
+        if (+c.n !== +carNum) return;
+        matched = true;
+        var ok = apiOk(g.type) && !(cfg.max && +g.tariff > +cfg.max);
+        if (!ok) return;
         var seated = APICAR['o.rindiq'].test(g.type);
-        out = ok ? c.places.filter(function (n) { return seated || (berthOk(n) && zoneOk(n, g.type)); }) : [];
+        (c.places || []).forEach(function (n) {
+          n = +n;
+          if (Number.isFinite(n) && (seated || (berthOk(n) && zoneOk(n, g.type))) && out.indexOf(n) < 0) out.push(n);
+        });
       });
     });
-    return out;
+    return matched ? out : null;
   }
 
   // Javobi kutilayotgan "Izlash": sahifa qayta yuklansa ham yo‘qolmaydi
@@ -1519,39 +1526,55 @@ function syncRun(list) {
     }
   }
 
-  // "Buyurtmani rasmiylashtirish" oynasi: Shaxsiy karta, oferta, "... so‘m to‘lash"
+  // To‘lov oynasi: avto-bron, qo‘lda bron yoki sahifa qayta yuklangan bo‘lsa ham taniladi.
+  // Shaxsiy karta tanlanadi, rozilik belgilanadi va bankning karta sahifasiga o‘tiladi
+  function buttons() { return [].slice.call(document.querySelectorAll('button')).filter(function (b) { return !panel.contains(b) && visible(b); }); }
   function checkoutTick(now) {
-    var open = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
-    if (!open) return false;
-    // To‘lov oynasi chiqdi: bron qilindi deb hisoblanadi va darhol xabar beriladi
-    if (!st.shownAt) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now), n: cfg.n, log: steps() }); }
-    if (now < st.afterAt) return true;
-    st.afterAt = now + 60;
+    if (location.hostname !== 'eticket.uzrailpass.uz') return false;
+    var title = leafMatch(/^\s*Buyurtmani rasmiylashtirish\s*$/i, 'h1,h2,h3,div,span', 60)[0];
+    var choose = buttons().filter(function (b) { return /^\s*Usulni tanlang\s*$/i.test(b.textContent); })[0];
+    if (choose) st.payBtn = choose;
+    var personal = leafMatch(/Shaxsiy/i, 'label,div', 90).filter(function (e) {
+      var h = e.closest('label') || e.parentElement || e, t = h.textContent || '';
+      return /UZCARD|HUMO/i.test(t) && !/Korporativ/i.test(t);
+    })[0] || (title && leafMatch(/^\s*Shaxsiy\s*$/i, 'strong,span,div,p,label', 20)[0]);
+    var main = st.payBtn && st.payBtn.isConnected && visible(st.payBtn) ? st.payBtn : null;
+    if (!title && !choose && !(personal && main)) {
+      // Oyna yopildi: keyingi bron uchun holat tozalanadi
+      if (st.payOpen) { st.payOpen = false; st.personal = false; st.clickedPay = false; st.payBtn = null; window.__urxGone = false; }
+      return false;
+    }
+    st.payOpen = true;
+    var first = now - (+sessionStorage.getItem('urx_payat') || 0) > 720000;
+    if (!st.shownAt && first) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now), n: cfg.n, log: steps() }); }
+    if (st.clickedPay || window.__urxGone || now < st.afterAt) return true;
+    st.afterAt = now + 250;
     if (!st.personal) {
-      var p = leafMatch(/^\s*Shaxsiy\s*$/i, 'strong,span,div,p,label', 20)[0];
-      if (p) { fire(p, 2); st.personal = true; say('Shaxsiy karta tanlandi'); }
+      if (personal) { fire(personal, 2); st.personal = true; say('Shaxsiy karta tanlandi'); }
       return true;
     }
     var box = [].slice.call(document.querySelectorAll('input[type=checkbox]')).filter(function (c) {
       var h = c.closest('label') || c.parentElement;
-      return h && !panel.contains(c) && /qabul qilaman/i.test((h.textContent || '') + ((h.parentElement || {}).textContent || ''));
+      return h && !panel.contains(c) && /qabul qilaman|roziman|oferta/i.test((h.textContent || '') + ((h.parentElement || {}).textContent || ''));
     })[0];
     if (box && !box.checked) { box.click(); say('Oferta belgilandi'); return true; }
-    var pay = [].slice.call(document.querySelectorAll('button')).filter(function (b) {
-      return visible(b) && !b.disabled && /\d[\d\s]*so.m\s+to.lash/i.test(b.textContent);
+    var pay = buttons().filter(function (b) {
+      return !b.disabled && (/so.{0,2}m\s+to.{0,2}lash/i.test(b.textContent) || (b === main && !/Usulni tanlang/i.test(b.textContent)));
     })[0];
-    if (pay) {
-      var got = typesIn(document.body.innerText || '');
-      if (got.length && !clsMatch(got)) {
-        st.booked = false;
-        stopRun('Vagon turi mos emas (' + got.join(', ') + '). To\u2018lov bosilmadi, tekshiring');
-        return true;
-      }
-      st.price = (pay.textContent.match(/(\d[\d\s,.]*)so.m/i) || [])[1];
-      fire(pay, 2); st.booked = false; st.pay = true;
-      say('\uD83D\uDCB3 To\u2018lov sahifasi. Kartani o\u2018zingiz kiriting');
-      payAlert();
+    if (!pay) return true;
+    var got = typesIn(document.body.innerText || '');
+    if (st.booked && got.length && !clsMatch(got)) {
+      st.booked = false;
+      stopRun('Vagon turi mos emas (' + got.join(', ') + '). To\u2018lov bosilmadi, tekshiring');
+      return true;
     }
+    var sums = (document.body.innerText || '').match(/\d[\d \u00a0,.]*\s*so.{0,2}m/gi) || [];
+    st.price = (pay.textContent.match(/(\d[\d\s,.]*)so.{0,2}m/i) || (sums[sums.length - 1] || '').match(/(\d[\d\s,.]*)so/i) || [])[1];
+    st.clickedPay = true; window.__urxGone = true; st.booked = false; st.pay = true;
+    say('\uD83D\uDCB3 To\u2018lov sahifasiga o\u2018tilmoqda');
+    // Avval ilovaga xabar (chek), keyin bosiladi: sahifa almashsa ham xabar yo‘qolmaydi
+    if (first) { try { sessionStorage.setItem('urx_payat', String(now)); } catch (e) { /* ignore */ } payAlert(); }
+    fire(pay, 2);
     return true;
   }
 
@@ -1561,7 +1584,6 @@ function syncRun(list) {
     if (/(to.lanmagan|неоплач\S*)[^.\n]{0,60}(buyurtma|bron|chipta|заказ|брон)/i.test(document.body.innerText || '')) {
       st.booked = false; st.finished = true; why('saytda to\u2018lanmagan buyurtma bor'); send({ type: 'unpaid' }); return;
     }
-    if (checkoutTick(now)) return;
     var txt = document.body.innerText || '';
     if (/\b(payme|uzcard|humo|visa|mastercard)\b/i.test(txt)) {
       st.booked = false; st.pay = true;
@@ -1629,6 +1651,7 @@ function syncRun(list) {
     window.__urxBusy = !!(st.booked || st.pay);
     updateUI();
     if (location.href !== st.lastHref) { st.lastHref = location.href; resetRun(); }
+    if (checkoutTick(Date.now())) return;
     if (onCars) st.hit = null;
     if (cfg.on && (onCars || onTrains || st.booked)) keepAwake();
     if (st.booked && cfg.on) { afterTick(); return; }
