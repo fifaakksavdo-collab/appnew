@@ -257,8 +257,16 @@ function GM_setValue(k, v) {
     } });
     showTip(9000);
   }
+  // Log, xabar va Telegramga token, JSHSHIR va hujjat raqami tushmasin
+  function redact(t) {
+    return String(t)
+      .replace(/Bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]*/gi, '***')
+      .replace(/\d{14}/g, '***')
+      .replace(/(^|[^A-Za-zА-Яа-я0-9])(?:[IVX]{1,4}-?)?[A-Za-zА-Яа-я]{2}[ -]?\d{6,8}(?!\d)/g, '$1***')
+      .replace(/\d{9,}/g, '***');
+  }
   function why(t) {
-    send({ type: 'why', text: 'Bron qilinmadi: ' + t.replace('\u26A0 ', ''), log: steps() });
+    send({ type: 'why', text: redact('Bron qilinmadi: ' + t.replace('\u26A0 ', '')), log: steps().map(redact) });
   }
   // Har bir qadam: topilgandan beri o‘tgan vaqt va oldingi qadam qancha turgani
   function steps() {
@@ -283,8 +291,9 @@ function GM_setValue(k, v) {
       sessionStorage.setItem('urx_log', JSON.stringify(a.slice(-25)));
     } catch (e) { /* ignore */ }
   }
-  function apiOk(since) { try { return +sessionStorage.getItem('urx_apiOk') >= since; } catch (e) { return false; } }
+  function siteOk(since) { try { return +sessionStorage.getItem('urx_apiOk') >= since; } catch (e) { return false; } }
   function notify(text, times) {
+    text = redact(text);
     send({ type: 'tg', text: text });
     showTip(9000);
     try {
@@ -306,12 +315,13 @@ function GM_setValue(k, v) {
       }, function () { /* ignore */ });
     } catch (err) { /* ignore */ }
   }
-  function say(t) { if (msg.textContent !== t) { msg.textContent = t; step_(t); } }
+  function say(t) { t = redact(t); if (msg.textContent !== t) { msg.textContent = t; step_(t); } }
   function put(el, html) { if (el.urxHtml !== html) { el.urxHtml = html; el.innerHTML = html; } }
   function resetRun() { try { sessionStorage.removeItem('urx_car'); } catch (e) { /* ignore */ } st.kept = []; st.splitNow = false; st.shortAt = 0; st.formAt = 0; st.fillAt = 0; st.waitAt = 0; st.how = ''; st.startAt = 0; st.pickedAt = 0; st.car = null; st.tabbed = false; st.noCar = 0; st.triedCars = []; st.badSeats = []; st.mine = {}; st.lastSeat = null; st.done = 0; st.clicked = []; st.tried = {}; st.finished = false; st.pk = 0; st.popen = false; st.tries = 0; resetDisc(); }
   function resetDisc() { st.dk = 0; st.ds = 0; st.dt = 0; st.okClicked = false; st.discN = 0; }
 
   function setOn(v) {
+    if (v) { window.__urxStop = ''; GM_setValue('stop', ''); }
     cfg.on = v; GM_setValue('on', v); $('ur_on').checked = v; setChk(0);
     say(v ? 'Yoqildi' : 'To\u2018xtatilgan: davom etish uchun \u25B6 ni bosing'); showTip(8000);
     resetRun(); st.usedSplit = []; st.booked = false; st.pend = null; st.pay = false;
@@ -1333,7 +1343,7 @@ function syncRun(list) {
           }
           st.info = { car: lastCar, seats: seats, names: cfg.names || '' };
           fire(bb); st.finished = true;
-          st.booked = true; st.shownAt = 0; st.bookAt = Date.now(); st.personal = false; st.afterN = 0; st.afterAt = Date.now() + 120;
+          st.booked = true; st.shownAt = 0; st.bookAt = Date.now(); st.personal = false; st.afterN = 0; st.afterAt = 0;
           say('\u2705 Yo\u2018lovchilar qo\u2018shildi, band qilish bosildi');
           notify('Joylar band qilinmoqda', 2);
         }
@@ -1438,11 +1448,322 @@ function syncRun(list) {
     try { api = Number(sessionStorage.getItem('urx_apiErr')) || 0; } catch (e) { /* ignore */ }
     return !navigator.onLine || api >= since || ERR.test(document.body.innerText || '');
   }
+  // ===== To‘g‘ridan-to‘g‘ri bron: sahifalarni bosmasdan, saytning o‘z so‘rovi bilan =====
+  // Namuna (yo‘lovchi va mijoz ma’lumoti) sayt o‘zi yuborgan muvaffaqiyatli brondan olinadi
+  var RES = '/api/v3/universal-orders/reserve';
+  var CAPTCHA = /captcha|cf-challenge|challenge-platform|turnstile/i;
+  window.__urxStop = GM_getValue('stop', '');
+  function block(reason) { window.__urxStop = reason; GM_setValue('stop', reason); }
+  function observe(url, status, text) {
+    if (url.indexOf('/api/') < 0) return;
+    if (status === 403 || status === 429) block('sayt ' + status + ' javobini qaytardi');
+    else if (/^\s*</.test(text || '') && CAPTCHA.test(text)) block('sayt robot tekshiruvini so\u2018radi');
+    if (url.indexOf(RES) >= 0) {
+      var j = null;
+      try { j = JSON.parse(text); } catch (e) { /* JSON emas */ }
+      window.__urxRes = { status: status, body: j };
+    }
+  }
+  (function hookFetch() {
+    var f = window.fetch;
+    if (!f || f.__urx) return;
+    window.fetch = function (input) {
+      var url = String((input && input.url) || input);
+      return f.apply(this, arguments).then(function (r) {
+        if (url.indexOf('/api/') < 0) return r;
+        return r.clone().text().then(function (t) { observe(url, r.status, t); return r; },
+          function () { observe(url, r.status, ''); return r; });
+      });
+    };
+    window.fetch.__urx = true;
+  })();
+  (function hook() {
+    var X = window.XMLHttpRequest && XMLHttpRequest.prototype;
+    if (!X || X.__urxDirect) return;
+    X.__urxDirect = true;
+    var open = X.open, head = X.setRequestHeader, snd = X.send;
+    X.open = function (m, u) { this.__du = String(u); return open.apply(this, arguments); };
+    X.setRequestHeader = function (k, v) {
+      if (/^authorization$/i.test(k) && /\/api\//.test(this.__du || '')) window.__urxAuth = v;
+      return head.apply(this, arguments);
+    };
+    X.send = function (body) {
+      var u = this.__du || '';
+      this.addEventListener('load', function () {
+        var t = '';
+        try { t = typeof this.response === 'object' && this.response ? JSON.stringify(this.response) : this.responseText; } catch (e) { /* ignore */ }
+        observe(u, this.status, t);
+      });
+      try {
+        if (/\/api\/v3\/handbook\/trains\/list/.test(u)) sessionStorage.setItem('urx_query', JSON.stringify(JSON.parse(body).directions.forward));
+        if (/\/api\/v1\/users\/friend\/list/.test(u)) localStorage.setItem('urx_uid', JSON.parse(body).userId);
+        if (u.indexOf(RES) >= 0) {
+          var sent = JSON.parse(body);
+          this.addEventListener('load', function () {
+            try {
+              var r = JSON.parse(this.responseText);
+              if (r.code !== 200 || r.messageLevel !== 'OK') return;
+              localStorage.setItem('urx_tpl', JSON.stringify({ wc: sent.webCustomer }));
+            } catch (e) { /* ignore */ }
+          });
+        }
+      } catch (e) { /* ignore */ }
+      return snd.apply(this, arguments);
+    };
+  })();
+  function claims() {
+    try {
+      var p = String(window.__urxAuth).split(' ').pop().split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(decodeURIComponent(escape(atob(p))));
+    } catch (e) { return {}; }
+  }
+  // Mijoz ma’lumoti: oldingi brondan, bo‘lmasa sayt ro‘yxati va tokendan
+  function webCustomer() {
+    try { var t = JSON.parse(localStorage.getItem('urx_tpl')); if (t && t.wc && t.wc.id === localStorage.getItem('urx_uid')) return t.wc; } catch (e) { /* ignore */ }
+    var id = localStorage.getItem('urx_uid'), c = claims();
+    var mail = [c.email, c.username, c.preferred_username, c.sub].filter(function (v) { return /@/.test(v || ''); })[0];
+    return id && mail ? { id: id, username: mail, ip: location.hostname } : null;
+  }
+  // Eski versiya saqlagan yo‘lovchi ma’lumotlarini tozalaymiz
+  try { var old = JSON.parse(localStorage.getItem('urx_tpl')); if (old && old.tickets) localStorage.setItem('urx_tpl', JSON.stringify({ wc: old.wc })); } catch (e) { /* ignore */ }
+  function docKey(v) { return String(v || '').replace(/\s/g, '').toUpperCase(); }
+  // stop: ma’lumot yetmaydi, hech qanday bron qilinmaydi. Aks holda oddiy usulga o‘tiladi.
+  function fail(text, stop) { var e = new Error(text); e.stop = !!stop; return e; }
+  function paxProblem() {
+    var no = function (text, stop) { return { text: text, stop: !!stop }; };
+    if (!cfg.pax || !cfg.pax.length) return no('ilovadan yo‘lovchi tanlanmagan');
+    if (cfg.pax.length < cfg.n) return no(cfg.n + ' ta joy uchun ' + cfg.pax.length + ' ta yo‘lovchi tanlangan', true);
+    for (var i = 0; i < cfg.n; i++) {
+      var p = cfg.pax[i], who = (i + 1) + '-yo‘lovchi: ', pin = pinList()[i] || '';
+      if (!p.doc) return no(who + 'hujjat raqami kiritilmagan', true);
+      if (p.kid && !p.kid.doc) return no(who + 'bolaning hujjat raqami kiritilmagan', true);
+      if (p.type === 'st' && !/^\d{14}$/.test(pin)) return no(who + 'talaba chegirmasi uchun 14 raqamli JSHSHIR kerak', true);
+      if (p.type === 'pen') return no(who + 'nafaqa chegirmasi bilan tez bron namunasi yo‘q');
+      if (p.type && p.type !== 'st' && p.type !== 'adult') return no(who + 'bu chegirma turi uchun tez bron namunasi yo‘q');
+      if (p.type !== 'st' && pin) return no(who + 'JSHSHIR kiritilgan, lekin chegirma turi talaba emas');
+    }
+    var q = null;
+    try { q = JSON.parse(sessionStorage.getItem('urx_query')); } catch (e) { /* ignore */ }
+    if (!q || !q.date || !q.depStationCode || !q.arvStationCode) return no('yo‘nalish va sana aniqlanmadi');
+    // O‘zbekiston stansiya kodlari 29 bilan boshlanadi
+    if (!/^29/.test(q.depStationCode) || !/^29/.test(q.arvStationCode)) return no('xalqaro yo‘nalish uchun tez bron namunasi yo‘q');
+    if (!window.__urxAuth || !webCustomer()) return no('sayt sessiyasi topilmadi, hisobga kiring');
+    return null;
+  }
+  function canPax() { return !paxProblem(); }
+  function toTicket(f, who) {
+    var d = String(f.birthDay || '').split('.'), sex = String(f.sex || '').trim().toUpperCase();
+    // Saytda jins lotin va kirill harflarida uchraydi
+    var gender = /^(M|М|E|Э)/.test(sex) ? 'MALE' : /^(F|Ж|J|A|А)/.test(sex) ? 'FEMALE' : null;
+    var name = [f.lastname, f.firstname, f.midname].map(function (x) { return String(x || '').trim(); });
+    var lack = [];
+    if (!name[0]) lack.push('familiya');
+    if (!name[1]) lack.push('ism');
+    if (d.length !== 3) lack.push('tug‘ilgan sana');
+    if (!gender) lack.push('jins');
+    if (!f.doc) lack.push('hujjat raqami');
+    if (!f.docType) lack.push('hujjat turi');
+    if (!f.citizenship) lack.push('fuqarolik');
+    if (f.citizenship === 'UZB' && !f.regionId) lack.push('viloyat');
+    if (lack.length) throw fail(who + ': saytdagi ro‘yxatda yetishmaydi: ' + lack.join(', '), true);
+    return {
+      passengerInfo: { fullName: name.join('='), documentId: docKey(f.doc), documentType: f.docType,
+        gender: gender, citizenship: f.citizenship, birthday: d[2] + '-' + d[1] + '-' + d[0], regionId: f.regionId,
+        discountType: 'REGULAR', referenceDocument: null, prefix: null, tariffCode: null, child: null },
+      pricingMode: 'FULL', hasPatronymics: !!name[2]
+    };
+  }
+  function ageOn(birthday, date) {
+    var b = birthday.split('-').map(Number), d = date.split('-').map(Number);
+    return d[0] - b[0] - (d[1] < b[1] || (d[1] === b[1] && d[2] < b[2]) ? 1 : 0);
+  }
+  // Har bron oldidan saytdan yangi ro‘yxat olinadi. Joysiz bola kattaning chiptasi ichida yuboriladi
+  function serverTickets(date) {
+    return api('/api/v1/users/friend/list', { userId: localStorage.getItem('urx_uid') }).then(function (list) {
+      if (!Array.isArray(list)) throw fail('saytdagi yo‘lovchilar ro‘yxati olinmadi');
+      var find = function (doc, who) {
+        var f = list.filter(function (x) { return docKey(x.doc) === docKey(doc); })[0];
+        if (!f) throw fail(who + ' saytdagi ro‘yxatda yo‘q', true);
+        return toTicket(f, who);
+      };
+      return cfg.pax.slice(0, cfg.n).map(function (p, i) {
+        var who = (i + 1) + '-yo‘lovchi', t = find(p.doc, who), age = ageOn(t.passengerInfo.birthday, date);
+        if (age >= 5 && age <= 10) throw fail(who + ': 5–10 yoshli bola chegirmasi uchun tez bron namunasi yo‘q');
+        if (p.kid) {
+          t.passengerInfo.child = find(p.kid.doc, who + ' bolasi').passengerInfo;
+          if (ageOn(t.passengerInfo.child.birthday, date) >= 5) throw fail(who + ': joysiz bola 5 yoshdan kichik bo‘lishi kerak', true);
+        }
+        if (p.type === 'st') {
+          t.passengerInfo.discountType = 'STUDENT';
+          t.passengerInfo.referenceDocument = pinList()[i];
+          t.pricingMode = 'DISCOUNTED';
+        }
+        return t;
+      });
+    });
+  }
+  // Talaba huquqi saytda bron oldidan tasdiqlanadi
+  function checkDiscounts(tickets, route, day) {
+    return tickets.reduce(function (chain, t) {
+      var x = t.passengerInfo;
+      if (x.discountType === 'REGULAR') return chain;
+      return chain.then(function () {
+        return api('/api/v2/privileged-users/check', { departureStationCode: route.depStationCode, arrivalStationCode: route.arvStationCode,
+          pinfl: x.referenceDocument, discountType: x.discountType, provider: 'EXPRESS', vendorType: 'Default', salesChannel: 'ORDER_WEB',
+          departureDate: day, docId: x.documentId.toLowerCase(), birthday: x.birthday.split('-').reverse().join('.'),
+          gender: x.gender === 'MALE' ? 'Male' : 'Female' }).then(function (r) {
+            if (!r || r.error || !r.data || !r.data.message || r.data.message.en !== 'Successfully confirmed!') throw fail('chegirma tasdiqlanmadi');
+          });
+      });
+    }, Promise.resolve());
+  }
+  // Tanlangan vagon turiga mosligi (ekonom/biznes/vip seats.js qoidasi bilan)
+  function groupOk(g, levels) {
+    var want = String(cfg.cls || '').split(',').filter(Boolean);
+    var seated = APICAR['o.rindiq'].test(g.type);
+    return !want.length || want.some(function (k) {
+      if (SEATED.indexOf(k) < 0) return !!APICAR[k] && (APICAR[k].test(g.type) || APICAR[k].test(g.typeShow || ''));
+      if (!seated) return false;
+      if (levels.length > 1) return +g.tariff === levels[k === 'ekonom' ? 0 : k === 'biznes' ? 1 : levels.length - 1];
+      return String((g.services || {}).type).indexOf(k === 'ekonom' ? '2' : '1') === 0;
+    });
+  }
+  // Tez bron faqat avto-bron yoqilgan, tarif limiti yetadigan va joylar bo‘linmaydigan holatda
+  function canDirect() {
+    return cfg.auto && cfg.book && cfg.n === cfg.full && cfg.n <= GM_getValue('allow', 0) && !cfg.split;
+  }
+  // Saytning o‘z so‘rovi: 5 soniyada javob bo‘lmasa uziladi
+  function api(path, body) {
+    var token = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || ['', ''])[1]);
+    var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 5000);
+    return fetch(path, { method: 'POST', credentials: 'same-origin', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Accept-Language': 'uz', 'device-type': 'BROWSER', 'X-XSRF-TOKEN': token, 'Authorization': window.__urxAuth },
+      body: JSON.stringify(body) }).then(function (r) {
+        if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+        return r.json();
+      }).finally(function () { clearTimeout(timer); });
+  }
+  function pickRange(groups) {
+    var list = groups.slice().sort(function (a, b) { return a.tariff - b.tariff; });
+    var levels = list.filter(function (g) { return APICAR['o.rindiq'].test(g.type); })
+      .map(function (g) { return +g.tariff; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i], kind = g.typeShow || g.type, seated = APICAR['o.rindiq'].test(g.type);
+      if (!groupOk(g, levels) || (cfg.max && +g.tariff > +cfg.max)) continue;
+      for (var j = 0; j < (g.cars || []).length; j++) {
+        var c = g.cars[j], free = (c.places || []).map(Number).sort(function (a, b) { return a - b; });
+        for (var k = 0; k + cfg.n <= free.length; k++) {
+          var set = free.slice(k, k + cfg.n);
+          if (set.every(function (n) { return seated || (berthOk(n) && zoneOk(n, kind)); }))
+            return { g: g, car: c, seats: set, range: set[0] + '-' + set[set.length - 1] };
+        }
+      }
+    }
+    return null;
+  }
+  function iso(t) { var a = String(t).split(' '), d = a[0].split('.'); return { date: d[2] + '-' + d[1] + '-' + d[0], time: a[1] + ':00' }; }
+  // Har qadamdan oldin: bloklangan yoki to‘xtatilgan bo‘lsa, so‘rov yuborilmaydi
+  function alive() {
+    if (window.__urxStop) throw fail(window.__urxStop);
+    if (!cfg.on) throw fail('foydalanuvchi to‘xtatdi', true);
+  }
+  function directBook(number) {
+    var q = JSON.parse(sessionStorage.getItem('urx_query')), pax, wc = webCustomer();
+    return serverTickets(q.date).then(function (t) { pax = t; alive(); return api('/api/v1/handbook/trains', { depDate: q.date, depStationCode: q.depStationCode, arvStationCode: q.arvStationCode, trainNumber: number, trainId: null }); }).then(function (j) {
+      alive();
+      var tr = j.data.train, route = j.data.route, pick = pickRange(tr.carGroup);
+      if (!pick) throw fail('mos joy yo‘q');
+      var dep = iso(tr.departureDate), arr = iso(tr.arrivalDate), day = String(tr.departureDate).split(' ')[0];
+      var student = pax.some(function (t) { return t.passengerInfo.discountType === 'STUDENT'; });
+      var offered = !student ? Promise.resolve() : api('/api/v2/discounts/available', { provider: 'EXPRESS', vendorType: 'Default', salesChannel: 'ORDER_WEB',
+        departureDate: day, departureStationCode: route.depStationCode, arrivalStationCode: route.arvStationCode, trainNumber: tr.number }).then(function (list) {
+        if (!Array.isArray(list) || list.indexOf('STUDENT') < 0) throw fail('bu poyezdda talaba chegirmasi yo‘q');
+      });
+      return offered.then(function () { alive(); return checkDiscounts(pax, route, day); }).then(function () {
+        alive();
+        window.__urxRes = null;
+        st.reserveSent = true;
+        return api(RES, { channel: 'WEB', orderKind: 'RETAIL', paymentMode: 'CARD', groupType: 'INDIVIDUALS', orderType: 'INDIVIDUAL', providerType: 'EXPRESS', documentMode: 'NAMED',
+          subItems: [{
+            trainInfo: { trainNumber: tr.number, carNumber: pick.car.number, carType: pick.g.type, serviceClass: pick.g.services.type, directionSequence: 1, brand: tr.brand },
+            departure: { code: route.depStationCode, name: route.depStationName, date: dep.date, time: dep.time },
+            arrival: { code: route.arvStationCode, name: route.arvStationName, date: arr.date, time: arr.time },
+            hasInsurance: false, hasCateringOrder: null, hasGreenTicket: false,
+            reserveSeatRequirements: { seatsRange: pick.range }, tickets: pax
+          }],
+          webCustomer: wc
+        });
+      }).then(function (r) {
+        if (!r || r.code !== 200 || r.messageLevel !== 'OK') {
+          var err = fail((r && r.message && r.message.uz) || 'rad etildi');
+          err.reply = r;
+          throw err;
+        }
+        return { order: r.response, car: pick.car.number, seats: pick.seats };
+      });
+    });
+  }
+  // Avtomatika to‘liq o‘chadi
+  function halt(text) {
+    setOn(false);
+    st.finished = true;
+    why(text);
+    say('\u26A0 ' + text);
+    notify(text, 4);
+    showTip(15000);
+  }
+  function tryDirect(train, id, note) {
+    var d = stored('urx_list'), q = sessionStorage.getItem('urx_query');
+    var t = d && train && d.list.filter(function (x) { return plainNo(x.number) === plainNo(train); })[0];
+    if (!t || !q || (st.noDirect || {})[id] > Date.now()) return false;
+    if (window.__urxStop) { halt(window.__urxStop + '. To‘xtatildi, saytni o‘zingiz tekshiring'); return true; }
+    var skip = function (text) {
+      (st.noDirect = st.noDirect || {})[id] = Date.now() + 30000;
+      why('tez usul: ' + text);
+    };
+    var bad = paxProblem();
+    if (bad) {
+      if (bad.stop) { halt(bad.text); return true; }
+      skip(bad.text);
+      return false;
+    }
+    if (!canDirect()) { skip('tez bron uchun ruxsat yo‘q'); return false; }
+    var began = Date.now();
+    st.directBusy = true;
+    st.reserveSent = false;
+    window.__urxRes = null;
+    say('⚡ To‘g‘ridan-to‘g‘ri bron qilinmoqda...');
+    directBook(t.number).then(function (b) {
+      st.directBusy = false;
+      var secs = ((Date.now() - began) / 1000).toFixed(2);
+      send({ type: 'booked', direct: true, secs: secs, n: cfg.n, log: steps() });
+      setOn(false);
+      notify(note + '. BAND QILINDI (' + secs + ' s): ' + b.car + '-vagon, joy ' + b.seats.join(', ') + ', buyurtma ' + b.order + '. Saytdagi buyurtmalaringizdan 15 daqiqa ichida to‘lang', 20);
+    }).catch(function (e) {
+      st.directBusy = false;
+      var seen = window.__urxRes || {}, body = e.reply || seen.body;
+      var status = seen.status || e.status || 0;
+      if (status === 403 || status === 429 || /\b(403|429)\b/.test(e.message)) block('sayt ' + (status || e.message.match(/403|429/)[0]) + ' javobini qaytardi');
+      if (window.__urxStop) { halt(window.__urxStop + '. To‘xtatildi, saytni o‘zingiz tekshiring'); return; }
+      if (body && body.parameters && body.parameters.riskCode === 'RISK_ACTIVE_LIMIT') {
+        st.finished = true; why('saytda to‘lanmagan buyurtmalar limiti'); send({ type: 'unpaid' }); setOn(false); return;
+      }
+      // So‘rov ketgan, aniq rad javobi yo‘q: qayta urinish ikkinchi bron ochishi mumkin
+      var refused = (body && typeof body.code === 'number' && body.code !== 200) || (status >= 400 && status < 500);
+      if (st.reserveSent && !refused) { halt('bron natijasi noma’lum. Qayta urinilmadi: saytdagi buyurtmalaringizni tekshiring'); return; }
+      if (e.stop) { halt(e.message); return; }
+      // Boshqa xatolarda odatdagi usul (sahifalarni bosish) davom etadi
+      skip(e.message);
+    });
+    return true;
+  }
+
   function trainsTick() {
+    if (st.directBusy) return;
     var now = Date.now();
     // Xato xabari tez yo‘qolib ketishi mumkin: tekshiruv davomida kuzatib boriladi
     if (st.chk && !st.bad && now - (st.errAt || 0) > 300) { st.errAt = now; st.bad = siteError(st.chk); }
-    if (now - st.enteredAt < 250) return;
+    if (now - st.enteredAt < 60) return;
     var btns = leafMatch(/^\s*poyezdni\s*tanlash\s*$/i, 'button,a,div,span', 40);
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i], card = b, up = b.parentElement, lv = 0;
@@ -1473,10 +1794,13 @@ function syncRun(list) {
         // Faqat xabar beradi; ro‘yxat o‘zgarmasligi uchun yangilamaydi
         var why_ = cfg.book ? '\u201CTopilsa o\u2018zi kirsin\u201D o\u2018chiq' : 'Avto-bron o\u2018chiq (tarif limiti tugagan yoki yo\u2018lovchilar soni limitdan ko\u2018p)';
         say(why_ + '. O\u2018zingiz tanlang');
-        if (st.chk && apiOk(st.chk)) endChk(true);
+        if (st.chk && siteOk(st.chk)) endChk(true);
         if (st.told !== note) { st.told = note; why(why_); notify(note + '. ' + why_ + '. O\u2018zingiz tanlang', 5); }
         return;
       }
+      var idd = txt.replace(/\s+/g, ' ').slice(0, 60);
+      setK(k);
+      if (tryDirect(train, idd, note)) return;
       // Bosish o\u2018tmasa (sahifa ochilmasa), boshqa usul bilan qayta bosiladi: signal takrorlanmaydi
       var hit = st.hit && st.hit.id === id && now - st.hit.at < 20000 ? st.hit : (st.hit = { id: id, n: 0, at: 0 });
       if (hit.n && now - hit.at < 4000) return;
@@ -1494,7 +1818,7 @@ function syncRun(list) {
         continue;
       }
       try { sessionStorage.setItem('urx_train', txt); if (!hit.n) { sessionStorage.removeItem('urx_log'); sessionStorage.setItem('urx_foundAt', String(now)); } } catch (e) { /* ignore */ }
-      if (st.chk && apiOk(st.chk)) endChk(true);
+      if (st.chk && siteOk(st.chk)) endChk(true);
       setK(k);
       fire(b, [0, 2, 1][hit.n]);
       hit.at = now;
@@ -1508,7 +1832,7 @@ function syncRun(list) {
     // Har bir "Izlash" bir marta sanaladi: sayt javobi yaxshi bo‘lsa "yaxshi", aks holda "xatolik"
     if (st.chk && now - st.chk >= 1000) {
       var age = now - st.chk;
-      if (apiOk(st.chk)) endChk(true);
+      if (siteOk(st.chk)) endChk(true);
       else if (apiFail(st.chk) || !navigator.onLine || (age > 5000 && (st.bad || siteError(st.chk))) || age > 20000) endChk(false);
     }
     var ref = cfg.ref * 1000;
@@ -1548,7 +1872,7 @@ function syncRun(list) {
     var first = now - (+sessionStorage.getItem('urx_payat') || 0) > 720000;
     if (!st.shownAt && first) { st.shownAt = now; send({ type: 'booked', secs: bookSecs(now), n: cfg.n, log: steps() }); }
     if (st.clickedPay || window.__urxGone || now < st.afterAt) return true;
-    st.afterAt = now + 250;
+    st.afterAt = now + 60;
     if (!st.personal) {
       if (personal) { fire(personal, 2); st.personal = true; say('Shaxsiy karta tanlandi'); }
       return true;
@@ -1706,10 +2030,23 @@ function syncRun(list) {
     var a = steps();
     why('60 soniyada yakunlanmadi. To\u2018xtagan qadam: ' + (a.length ? a[a.length - 1] : 'noma\u2019lum'));
   }
+  function robotShown() {
+    return [].slice.call(document.querySelectorAll('iframe[src*="recaptcha/api2/bframe"],iframe[src*="hcaptcha.com"],iframe[src*="challenges.cloudflare.com"],.cf-turnstile,#challenge-form')).some(function (e) {
+      return visible(e) && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().top > -1000;
+    });
+  }
+  function guard() {
+    if (!cfg.on) return false;
+    if (!window.__urxStop && document.body && robotShown()) block('sahifada robot tekshiruvi chiqdi');
+    if (!window.__urxStop) return false;
+    halt(window.__urxStop + '. To‘xtatildi, saytni o‘zingiz tekshiring');
+    return true;
+  }
   function run() {
     var now = Date.now();
-    if (now - lastTick < 45) return;
+    if (now - lastTick < 30) return;
     lastTick = now;
+    if (guard()) { send({ type: 'watch', on: false }); watchOn = false; return; }
     watchSlow(now);
     watchErrors(now);
     unstick(now);
@@ -1722,6 +2059,12 @@ function syncRun(list) {
     tick();
   }
   try { chrome.runtime.onMessage.addListener(function (m) { if (m.type === 'tick') run(); }); } catch (e) { /* ignore */ }
+  if (window.__urxTest) window.__urxTest({ cfg: cfg, st: st, tryDirect: tryDirect, paxProblem: paxProblem, run: run, redact: redact });
   // Birinchi qadam biroz keyin: avval ilova sayt so‘rovlarini kuzatishni o‘rnatib oladi
   setInterval(run, 50);
+  // Sahifa o‘zgarishi bilan darhol ishlaydi: taymer navbati kutilmaydi
+  (function watchDom() {
+    if (!document.body) { setTimeout(watchDom, 50); return; }
+    new MutationObserver(run).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'disabled', 'aria-disabled'] });
+  })();
 })();

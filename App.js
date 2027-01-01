@@ -1431,7 +1431,7 @@ export default function App() {
       if (c?.free && c.cfg.book) api('/free', freeBody(c, true)).catch(() => setTimeout(() => api('/free', freeBody(c, true)).catch(() => {}), 5000));
       const info = c?.cfg || {};
       sendShot(slot, `Bron qilindi${m.secs ? ' (' + m.secs + ' s)' : ''}`, m.log, 'booked' + Date.now());
-      notify(`Joy band qilindi!${info.route ? ` ${info.route}: ${m.n || info.n} ta joy (${info.n} yo‘lovchi).` : ''}${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} To‘lov oynasi ochildi`);
+      notify(`Joy band qilindi!${info.route ? ` ${info.route}: ${m.n || info.n} ta joy (${info.n} yo‘lovchi).` : ''}${m.secs ? ' ⚡ ' + m.secs + ' soniyada.' : ''} ${m.direct ? 'Saytdagi buyurtmalardan to‘lang' : 'To‘lov oynasi ochildi'}`);
       if (!muted) Vibration.vibrate(VIBRATE);
     }
     if (m.type === 'paystep' && payData.current?.slot === slot) payStep(m.step);
