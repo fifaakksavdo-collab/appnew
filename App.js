@@ -15,6 +15,7 @@ import * as Application from 'expo-application';
 import code from './code';
 import ui from './uihtml';
 import VER from './ver';
+import bus from './bus';
 import { captureRef } from 'react-native-view-shot';
 
 // GitHub Releases'dagi oxirgi versiyani tekshiradi. Yangisi bo‘lsa raqamini qaytaradi
@@ -46,7 +47,7 @@ function UpdateScreen({ build, skin, onClose }) {
           <View style={[U.top, { backgroundColor: skin.accent }]}>
             <Text style={U.icon}>🚀</Text>
             <Text style={U.title}>YANGILANISH!!!</Text>
-            <Text style={U.ver}>Versiya 1.0.{build}</Text>
+            <Text style={U.ver}>Yangi versiya (build {build})</Text>
           </View>
           <View style={U.body}>
             <Text style={[U.text, { color: skin.night ? '#F3F5FF' : '#141B3C' }]}>Ilovaning yangi versiyasini o‘rnating</Text>
@@ -759,11 +760,17 @@ export default function App() {
 
   const toUi = m => app.current?.injectJavaScript(`onNative(${JSON.stringify(m)}); true;`);
 
+  const busOpen = useRef(false);
+  const busWatch = useRef({ n: 0, routes: [] });
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (tgAuth) { setTgAuth(null); return true; }
       if (manual) { setManual(false); return true; }
-      if (!site) return false;
+      if (!site) {
+        if (!busOpen.current) return false;
+        app.current?.injectJavaScript('window.busBack && busBack(); true;');
+        return true;
+      }
       setSite(false); return true;
     });
     return () => sub.remove();
@@ -781,7 +788,7 @@ export default function App() {
       // Saytga tez-tez "tik" yuboriladi: fonda ham bron ekrandagidek tez ishlaydi
       webs.current.forEach(w => w?.injectJavaScript("window.__tick && window.__tick({type:'tick'}); true;"));
       if (n++ % 5 === 0) {
-        app.current?.injectJavaScript('window.holdTick && holdTick(); true;');
+        app.current?.injectJavaScript('window.holdTick && holdTick(); window.busTick && busTick(); true;');
         pumpRef.current();
         probeRef.current();
         remindTick();
@@ -1141,8 +1148,19 @@ export default function App() {
     if (m.a === 'learn') { setSite(true); web.current?.injectJavaScript("window.__urxCmd && window.__urxCmd('learn'); true;"); }
     if (m.a === 'sync') { queue.current = [...queue.current.filter(o => !m.pax.some(x => x.doc === o.doc)), ...m.pax]; if (!busy.current) startSync(); }
     if (m.a === 'theme') setSkin(m);
-    if (m.a === 'ver') { toUi({ type: 'ver', build: VER.build }); ensureBg(); }
-    if (m.a === 'update') findUpdate().then(b => b ? setUpdate(b) : toUi({ type: 'update', msg: 'Sizda oxirgi versiya: 1.0.' + VER.build }))
+    if (m.a === 'bus') {
+      // Avtobus xabari ham poyezdniki kabi ovoz kanali, tebranish va ovozsiz rejim bilan beriladi
+      if (m.op === 'notify') {
+        muted = !!m.p.mute;
+        notify(m.p.text);
+        if (!muted) Vibration.vibrate(VIBRATE);
+        toUi({ type: 'bus', id: m.id, data: true });
+      } else bus(m, toUi);
+    }
+    if (m.a === 'busnav') busOpen.current = !!m.open;
+    if (m.a === 'buswatch') { busWatch.current = { n: m.n, routes: m.routes }; bgStatus(); }
+    if (m.a === 'ver') { toUi({ type: 'ver', build: VER.build, version: VER.version }); ensureBg(); }
+    if (m.a === 'update') findUpdate().then(b => b ? setUpdate(b) : toUi({ type: 'update', msg: 'Sizda oxirgi versiya: ' + VER.version }))
       .catch(e => toUi({ type: 'update', msg: 'Tekshirib bo‘lmadi: ' + e.message }));
     if (m.a === 'stations') { query.current = m.q; setLookup(true); runFind(); }
     if (m.a === 'stclose') { query.current = ''; setLookup(false); }
@@ -1349,8 +1367,8 @@ export default function App() {
   // Fondagi bildirishnomada jonli holat: kuzatuv faol bo‘lsa ikonka aylanadi
   const bgStatus = () => {
     if (!BackgroundService.isRunning()) return;
-    const n = active.current.filter(Boolean).length;
-    const routes = [...new Set([0, 1, 2, 3, 4].filter(i => active.current[i]).map(i => cfgs.current[i]?.cfg?.route).filter(Boolean))].join(' · ');
+    const n = active.current.filter(Boolean).length + busWatch.current.n;
+    const routes = [...new Set([...[0, 1, 2, 3, 4].filter(i => active.current[i]).map(i => cfgs.current[i]?.cfg?.route), ...busWatch.current.routes].filter(Boolean))].join(' · ');
     const update = name => BackgroundService.updateNotification({
       taskTitle: n ? `${n} ta faol kuzatuv` : '⏸ Faol kuzatuv yo‘q',
       taskDesc: routes || 'Kuzatuv yoqilmagan',
