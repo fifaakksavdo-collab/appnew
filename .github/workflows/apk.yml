@@ -10,6 +10,14 @@ jobs:
       CI: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Versiya raqami (2.0.0 dan davom etadi)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titles=$(gh release list --limit 1000 --json name --jq '.[].name')
+          last=$(echo "$titles" | sed -nE 's/^v2\.0\.([0-9]+) .*/\1/p' | sort -n | tail -n 1)
+          if [ -z "$last" ]; then n=0; else n=$((last+1)); fi
+          echo "APP_VERSION=2.0.$n" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -20,15 +28,15 @@ jobs:
       - name: Loyiha yaratish
         run: |
           npx --yes create-expo-app@latest app --template blank
-          cp App.js seats.js app/
+          cp App.js seats.js bus.js app/
           mkdir -p app/assets && cp assets/icon.png assets/adaptive-icon.png assets/splash-icon.png assets/notification-icon.png app/assets/
           cp assets/yumshoq.wav assets/musiqali.wav app/assets/
           node -e "const fs=require('fs');fs.writeFileSync('app/code.js','export default '+JSON.stringify(fs.readFileSync('content.js','utf8')))"
           node -e "const fs=require('fs');fs.writeFileSync('app/uihtml.js','export default '+JSON.stringify(fs.readFileSync('ui.html','utf8')))"
-          node -e "const e=process.env;require('fs').writeFileSync('app/ver.js','export default '+JSON.stringify({build:+e.GITHUB_RUN_NUMBER,repo:e.GITHUB_REPOSITORY}))"
+          node -e "const e=process.env;require('fs').writeFileSync('app/ver.js','export default '+JSON.stringify({build:+e.GITHUB_RUN_NUMBER,version:e.APP_VERSION,repo:e.GITHUB_REPOSITORY}))"
           cd app
           npx expo install react-native-webview expo-keep-awake expo-secure-store expo-application react-native-safe-area-context expo-intent-launcher expo-notifications expo-file-system expo-sharing expo-splash-screen expo-navigation-bar react-native-view-shot react-native-background-actions@^4.1.1
-          node -e "const f=require('./app.json');f.expo.name='ChiptaBron';f.expo.scheme='chiptabron';f.expo.android={...f.expo.android,package:'uz.bilet.kuzatuv',versionCode:+process.env.GITHUB_RUN_NUMBER};f.expo.version='1.0.'+process.env.GITHUB_RUN_NUMBER;require('fs').writeFileSync('app.json',JSON.stringify(f))"
+          node -e "const f=require('./app.json');f.expo.name='ChiptaBron';f.expo.scheme='chiptabron';f.expo.android={...f.expo.android,package:'uz.bilet.kuzatuv',versionCode:+process.env.GITHUB_RUN_NUMBER};f.expo.version=process.env.APP_VERSION;require('fs').writeFileSync('app.json',JSON.stringify(f))"
           cat > bg-plugin.js <<'EOF'
           const { withAndroidManifest } = require('expo/config-plugins');
           module.exports = c => withAndroidManifest(c, cfg => {
@@ -101,4 +109,4 @@ jobs:
         run: |
           cp app/android/app/build/outputs/apk/release/app-release.apk ChiptaBron.apk
           echo '{"build":${{ github.run_number }}}' > version.json
-          gh release create "v${{ github.run_number }}" ChiptaBron.apk version.json --title "v1.0.${{ github.run_number }}" --notes "Yangi versiya" --latest
+          gh release create "v${{ github.run_number }}" ChiptaBron.apk version.json --title "v$APP_VERSION (build ${{ github.run_number }})" --notes "Yangi versiya" --latest
